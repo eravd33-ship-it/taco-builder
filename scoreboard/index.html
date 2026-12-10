@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="he" dir="ltr">
+<head>
+<meta charset="utf-8">
+<title>Scoreboard overlay</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  #stage {
+    position: absolute; left: 0; top: 0;
+    width: 2442px; height: 560px;          /* the size of board.png */
+    transform-origin: 0 0;
+  }
+  #stage > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+
+  .score {
+    position: absolute; top: 160px; width: 300px; height: 200px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: "Rajdhani", "Bahnschrift", "Arial Narrow", Impact, "Arial Black", sans-serif;
+    font-weight: 800; font-size: 150px; line-height: 1; letter-spacing: 2px;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+    user-select: none;
+  }
+  .score .n { display: block; transform-origin: 50% 55%; will-change: transform; }
+  /* left player (orange) */
+  .score.l { left: 780px; }
+  .score.l .n { color: #fff3d0; text-shadow: 0 0 10px #ffb02e, 0 0 28px #ff8a00, 0 0 54px rgba(255,120,0,.75), 0 3px 0 #7a3b00; }
+  /* right player (blue) */
+  .score.r { left: 1362px; }
+  .score.r .n { color: #e4faff; text-shadow: 0 0 10px #38c8ff, 0 0 28px #12a6ff, 0 0 54px rgba(20,150,255,.75), 0 3px 0 #04456e; }
+
+  /* point animation */
+  .score.pop .n { animation: pop .75s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes pop {
+    0%   { transform: scale(.5) translateY(26px); opacity: .2; filter: brightness(3); }
+    35%  { transform: scale(1.45) translateY(-8px); opacity: 1; filter: brightness(2); }
+    100% { transform: scale(1) translateY(0); filter: brightness(1); }
+  }
+  .score.down .n { animation: down .4s ease-out; }
+  @keyframes down { 0% { transform: scale(.8); opacity: .4; } 100% { transform: scale(1); opacity: 1; } }
+
+  /* burst ring behind the number */
+  .burst {
+    position: absolute; top: 260px; width: 0; height: 0; pointer-events: none;
+  }
+  .burst.l { left: 930px; --c: 255,170,40; }
+  .burst.r { left: 1512px; --c: 60,190,255; }
+  .burst::before, .burst::after {
+    content: ""; position: absolute; left: -110px; top: -110px; width: 220px; height: 220px; border-radius: 50%;
+    border: 6px solid rgba(var(--c), .95); box-shadow: 0 0 30px rgba(var(--c), .9), inset 0 0 30px rgba(var(--c), .6);
+    opacity: 0; transform: scale(.2);
+  }
+  .burst.go::before { animation: ring .8s ease-out; }
+  .burst.go::after  { animation: ring .8s .12s ease-out; }
+  @keyframes ring { 0% { opacity: .95; transform: scale(.2); } 100% { opacity: 0; transform: scale(2.1); } }
+
+  /* hover-only buttons: visible when you use OBS "Interact", never on stream */
+  .ctl { position: absolute; display: flex; gap: 16px; opacity: 0; transition: opacity .15s; }
+  .zone { position: absolute; top: 110px; width: 300px; height: 260px; }
+  .zone.l { left: 780px; } .zone.r { left: 1362px; }
+  .zone:hover .ctl { opacity: 1; }
+  .ctl button {
+    width: 110px; height: 70px; border-radius: 14px; border: 3px solid rgba(255,255,255,.7);
+    background: rgba(0,0,0,.75); color: #fff; font: 800 52px/1 Arial, sans-serif; cursor: pointer;
+  }
+  .ctl button:hover { background: rgba(255,255,255,.2); }
+  .zone .ctl { top: 0; left: 40px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <img src="board.png" alt="" draggable="false">
+  <div class="burst l" id="bl"></div>
+  <div class="burst r" id="br"></div>
+  <div class="score l" id="sl"><span class="n">0</span></div>
+  <div class="score r" id="sr"><span class="n">0</span></div>
+
+  <div class="zone l"><div class="ctl"><button data-s="l" data-d="-1">−</button><button data-s="l" data-d="1">+</button></div></div>
+  <div class="zone r"><div class="ctl"><button data-s="r" data-d="-1">−</button><button data-s="r" data-d="1">+</button></div></div>
+</div>
+
+<script src="score.js"></script>
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  function fit() {
+    var s = Math.min(innerWidth / 2442, innerHeight / 560);
+    var w = 2442 * s, h = 560 * s;
+    stage.style.transform = 'scale(' + s + ')';
+    stage.style.left = ((innerWidth - w) / 2) + 'px';
+    stage.style.top = ((innerHeight - h) / 2) + 'px';
+  }
+  addEventListener('resize', fit); fit();
+
+  var els = { l: document.getElementById('sl'), r: document.getElementById('sr') };
+  var bursts = { l: document.getElementById('bl'), r: document.getElementById('br') };
+
+  function restart(el, cls) {
+    el.classList.remove('pop', 'down', 'go');
+    void el.offsetWidth;            // restart the animation
+    el.classList.add(cls);
+  }
+
+  function render(s) {
+    els.l.firstChild.textContent = s.l;
+    els.r.firstChild.textContent = s.r;
+    ['l', 'r'].forEach(function (k) {
+      var len = String(s[k]).length;
+      els[k].firstChild.style.fontSize = len >= 3 ? '105px' : '';
+    });
+  }
+  render(Score.get());
+
+  Score.on(function (prev, next) {
+    render(next);
+    var up = false, down = false;
+    ['l', 'r'].forEach(function (k) {
+      if (next[k] > prev[k]) { up = true; restart(els[k], 'pop'); restart(bursts[k], 'go'); }
+      else if (next[k] < prev[k]) { down = true; restart(els[k], 'down'); }
+    });
+    if (up) Score.sound.ding(); else if (down) Score.sound.tick();
+  });
+
+  Score.hotkeys();
+  document.querySelectorAll('.ctl button').forEach(function (b) {
+    b.addEventListener('click', function () { Score.add(b.dataset.s, +b.dataset.d); });
+  });
+})();
+</script>
+</body>
+</html>
