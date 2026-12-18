@@ -75,14 +75,17 @@ def test_openrgb_backend_gets_the_colours(monkeypatch):
     assert handles[0].sent[-1] == [(0, 255, 0)] * 5
     assert handles[1].sent[-1] == [(0, 255, 0)] * 2
 
-    # a static colour is sent once, not 30 times a second
+    # a static colour is not streamed 20 times a second...
     engine.tick(0.1)
     assert len(handles[0].sent) == 1
+    # ...but it is repeated now and then, so devices that time out keep the colour
+    engine.tick(0.1 + rs.Engine.KEEPALIVE_SECONDS)
+    assert len(handles[0].sent) == 2
 
     # a switched-off device is left alone, and that is remembered
     engine.set_enabled(1, False)
     engine.update_settings({"color": "#ff0000"})
-    engine.tick(0.2)
+    engine.tick(5)
     assert handles[0].sent[-1] == [(255, 0, 0)] * 5
     assert handles[1].sent[-1] == [(0, 255, 0)] * 2
     again = rs.Engine(demo=False, host="127.0.0.1", port=6742)
@@ -293,3 +296,18 @@ def test_knows_when_openrgb_runs_without_admin(no_server, tmp_path):
                        launcher=lambda p: False, is_running=lambda: False, stopper=lambda: None)
     engine.ensure_connected()
     assert engine.status == rs.STARTING and engine.state()["admin"] is False
+
+
+def test_report_lists_devices_and_status(monkeypatch):
+    handles = [FakeHandle(), FakeHandle()]
+
+    def devices(self):
+        devs = fake_devices(handles)
+        devs[1].extra = {"type": "MOUSE", "vendor": "Logitech", "modes": ["Direct", "Static"], "zones": ["Logo (1)"]}
+        return devs
+
+    monkeypatch.setattr(rs.OpenRGBBackend, "connect", devices)
+    monkeypatch.setattr(rs, "system_report", lambda: ["usb devices (vid:pid):", "  046d:c08b  Mouse/G502"])
+    engine = FakePC().engine()
+    text = engine.report()
+    assert "status: connected" in text and "Logitech Mouse" in text and "'Static'" in text and "046d:c08b" in text

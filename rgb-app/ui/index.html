@@ -48,6 +48,8 @@
           border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -2px; margin-inline-end: 6px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .note { font-size: 13px; color: var(--muted); }
+  #reportText { width: 100%; height: 160px; margin: 6px 0; background: #0b0d12; color: #cfd6e4; border: 1px solid var(--line);
+                border-radius: 8px; font: 11px/1.4 Consolas, monospace; padding: 8px; resize: vertical; }
 
   /* ---------- the desk preview ---------- */
   .stage {
@@ -177,6 +179,14 @@
       <button class="btn" id="retry">התחבר מחדש</button>
       <button class="btn" id="offBtn">כבה הכל</button>
     </div>
+    <div>
+      <button class="btn" id="reportBtn" style="width:100%">משהו לא עובד? דוח לתיקון</button>
+      <div id="reportBox" hidden>
+        <p class="note">לחץ <b>העתק</b> והדבק את הדוח בצ'אט עם Claude. יש בו את שמות הציוד, לוח האם והתוכנות שרצות, כדי שאפשר יהיה לדעת מה חסר.</p>
+        <textarea id="reportText" readonly dir="ltr"></textarea>
+        <button class="btn big" id="copyBtn" style="width:100%">העתק</button>
+      </div>
+    </div>
   </aside>
 </main>
 
@@ -227,6 +237,21 @@ $('brightness').oninput = (e) => { $('bOut').textContent = e.target.value; chang
 $('speed').oninput = (e) => { $('sOut').textContent = e.target.value; change({ speed: +e.target.value }); };
 $('offBtn').onclick = () => change({ effect: 'off' });
 $('retry').onclick = async () => { $('status').textContent = 'מתחבר…'; render(await api('/api/connect', {})); };
+
+$('reportBtn').onclick = async () => {
+  const b = $('reportBtn'); b.disabled = true; b.textContent = 'אוסף מידע… (כמה שניות)';
+  try {
+    $('reportText').value = (await api('/api/report')).report;
+    $('reportBox').hidden = false;
+  } catch (e) { alert(e.message); }
+  b.disabled = false; b.textContent = 'משהו לא עובד? דוח לתיקון';
+};
+$('copyBtn').onclick = async () => {
+  const t = $('reportText');
+  try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand('copy'); }
+  $('copyBtn').textContent = 'הועתק! עכשיו הדבק בצ\'אט';
+  setTimeout(() => { $('copyBtn').textContent = 'העתק'; }, 3000);
+};
 
 let pending = null, timer = null;
 function change(patch) {

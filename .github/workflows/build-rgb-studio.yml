@@ -95,9 +95,13 @@ jobs:
             sleep 3
           done
           echo "---- app log"; cat "$APPDATA/RGBStudio/rgb-studio.log" || true
+          echo "---- support report"
+          curl -sf --max-time 90 http://127.0.0.1:6793/api/report > report.json || true
+          python -c "import json; r=json.load(open('report.json'))['report']; print(r); assert all(k in r for k in ('motherboard:', 'pawnio:', 'usb devices', 'other rgb programs running:')), 'report incomplete'" || report_bad=1
           taskkill //IM OpenRGB.exe //F || true
           taskkill //IM RGB-Studio.exe //F || true
           [ "$ok" = 1 ] || { echo "the install button did not end connected"; exit 1; }
+          [ "$report_bad" != 1 ] || { echo "the support report is broken"; exit 1; }
 
       - name: Upload
         uses: actions/upload-artifact@v4

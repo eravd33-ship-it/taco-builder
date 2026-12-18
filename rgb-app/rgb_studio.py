@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 APP_NAME = "RGB Studio"
+VERSION = "1.4"
 EFFECTS = ("static", "breathing", "rainbow", "wave", "strobe", "off")
 DEFAULT_SETTINGS = {"effect": "static", "color": "#00e5ff", "speed": 5, "brightness": 100}
 
@@ -111,6 +112,7 @@ class Device:
         self.enabled = True
         self.handle = handle
         self.colors: list[tuple[int, int, int]] = [(0, 0, 0)] * self.leds
+        self.extra: dict = {}  # what OpenRGB tells about it, for the support report
 
     def info(self) -> dict:
         return {"id": self.id, "name": self.name, "kind": self.kind, "leds": self.leds, "enabled": self.enabled}
@@ -154,7 +156,18 @@ class OpenRGBBackend:
             except Exception:
                 pass
             kind = KIND_BY_TYPE.get(getattr(d.type, "name", ""), "other")
-            devices.append(Device(i, d.name, kind, len(d.leds), handle=d))
+            dev = Device(i, d.name, kind, len(d.leds), handle=d)
+            try:
+                dev.extra = {
+                    "type": getattr(d.type, "name", "?"),
+                    "vendor": d.metadata.vendor, "description": d.metadata.description,
+                    "location": d.metadata.location,
+                    "modes": [m.name for m in d.modes],
+                    "zones": [f"{z.name} ({len(z.leds)})" for z in d.zones],
+                }
+            except Exception:
+                pass
+            devices.append(dev)
         return devices
 
     def send(self, device: Device, colors) -> None:
@@ -371,6 +384,80 @@ def log(message: str) -> None:
         pass
 
 
+# ---------------------------------------------------------------- support report
+
+RGB_APPS = {  # other RGB programs that grab the devices before OpenRGB can
+    "razer synapse": ("razer synapse", "razerappengine", "rzsdkservice"),
+    "logitech g hub": ("lghub",),
+    "corsair icue": ("icue",),
+    "steelseries gg": ("steelseriesgg", "steelseriesengine"),
+    "armoury crate": ("armourycrate", "armoury crate", "asus_framework", "lightingservice"),
+    "msi center / mystic light": ("msi.centralserver", "mystiklight", "msi center"),
+    "gigabyte rgb fusion": ("rgbfusion", "gcc"),
+    "nzxt cam": ("nzxt cam",),
+    "hyperx ngenuity": ("ngenuity",),
+    "signalrgb": ("signalrgb",),
+    "redragon / generic keyboard driver": ("redragon", "oemdrv"),
+}
+
+
+def _powershell_json(script: str):
+    import subprocess
+
+    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                          script + " | ConvertTo-Json -Depth 3 -Compress"],
+                         capture_output=True, text=True, timeout=40, **_no_window()).stdout.strip()
+    if not out:
+        return []
+    data = json.loads(out)
+    return data if isinstance(data, list) else [data]
+
+
+def system_report() -> list[str]:
+    """What is plugged in, found from Windows itself (so it works even when OpenRGB sees nothing)."""
+    import re
+    import subprocess
+
+    lines: list[str] = []
+    if os.name != "nt":
+        return ["(not Windows)"]
+    try:
+        for b in _powershell_json("Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer,Product"):
+            lines.append(f"motherboard: {b.get('Manufacturer')} {b.get('Product')}")
+        ram = _powershell_json("Get-CimInstance Win32_PhysicalMemory | Select-Object Manufacturer,PartNumber")
+        lines.append("ram: " + ", ".join(f"{r.get('Manufacturer')} {str(r.get('PartNumber') or '').strip()}" for r in ram))
+    except Exception as exc:
+        lines.append(f"board/ram: failed {exc!r}")
+    try:
+        drivers = _powershell_json("Get-CimInstance Win32_SystemDriver | Where-Object { $_.Name -match 'pawn' } | Select-Object Name,State")
+        lines.append("pawnio: " + (", ".join(f"{d.get('Name')}={d.get('State')}" for d in drivers) or "NOT INSTALLED"))
+    except Exception as exc:
+        lines.append(f"pawnio: check failed {exc!r}")
+    try:
+        devs = _powershell_json("Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -match 'VID_[0-9A-F]{4}&PID_[0-9A-F]{4}' -and "
+                                "$_.Class -in @('Keyboard','Mouse','HIDClass','USB') } | Select-Object FriendlyName,Class,InstanceId")
+        seen: dict[str, set] = {}
+        for d in devs:
+            m = re.search(r"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", str(d.get("InstanceId", "")), re.I)
+            if not m:
+                continue
+            key = f"{m.group(1)}:{m.group(2)}".lower()
+            seen.setdefault(key, set()).add(f"{d.get('Class')}/{d.get('FriendlyName')}")
+        lines.append("usb devices (vid:pid):")
+        for key in sorted(seen):
+            lines.append(f"  {key}  " + "; ".join(sorted(seen[key]))[:200])
+    except Exception as exc:
+        lines.append(f"usb: failed {exc!r}")
+    try:
+        procs = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10,
+                               **_no_window()).stdout.lower()
+        running = [app for app, needles in RGB_APPS.items() if any(n in procs for n in needles)]
+        lines.append("other rgb programs running: " + (", ".join(running) or "none"))
+    except Exception as exc:
+        lines.append(f"processes: failed {exc!r}")
+    return lines
+
+
 # ---------------------------------------------------------------- engine
 
 # status codes the window explains in Hebrew
@@ -379,7 +466,8 @@ CONNECTED, NO_DEVICES, STARTING, NO_SERVER, STOPPED, NOT_INSTALLED, DOWNLOADING,
 
 
 class Engine:
-    FPS = 30
+    FPS = 20
+    KEEPALIVE_SECONDS = 1.5  # some mice and keyboards fall back to their own colours unless reminded
     RETRY_SECONDS = 3
     START_GRACE_SECONDS = 40  # OpenRGB needs a while to find every device
 
@@ -404,6 +492,7 @@ class Engine:
         self.disabled_names: set[str] = set()
         self._load()
         self._dirty = True
+        self._last_send = -1e9
         self._stop = threading.Event()
         self._wake = threading.Event()
         if not demo:
@@ -603,9 +692,11 @@ class Engine:
     def tick(self, t: float) -> None:
         lost = False
         with self.lock:
-            if not (self._dirty or is_animated(self.settings)):
+            keepalive = self.connected and t - self._last_send >= self.KEEPALIVE_SECONDS
+            if not (self._dirty or is_animated(self.settings) or keepalive):
                 return
             self._dirty = False
+            self._last_send = t
             for d in self.devices:
                 if not d.enabled:
                     continue
@@ -623,6 +714,27 @@ class Engine:
                 self.status = SEARCHING
         if lost:
             self.poke()
+
+    def report(self) -> str:
+        """Everything needed to tell why a device does not light, as text the user can paste."""
+        with self.lock:
+            st = self.state()
+            devices = [(d.name, d.kind, d.leds, d.enabled, dict(d.extra)) for d in self.devices]
+        lines = [f"{APP_NAME} {VERSION} report", f"status: {st['status']}  backend: {st['backend']}  admin: {st['admin']}",
+                 f"openrgb: {st['openrgb_path'] or '-'}", f"settings: {json.dumps(st['settings'])}", "openrgb devices:"]
+        if st["backend"] != "openrgb":
+            lines.append("  (not connected)")
+        else:
+            for name, kind, leds, enabled, extra in devices:
+                lines.append(f"  {name} [{kind}/{extra.get('type', '?')}] leds={leds} on={enabled} "
+                             f"vendor={extra.get('vendor')} modes={extra.get('modes')} zones={extra.get('zones')}")
+        lines += system_report()
+        try:
+            log_lines = settings_path().with_name("rgb-studio.log").read_text(encoding="utf-8").splitlines()[-25:]
+            lines += ["log:"] + ["  " + x for x in log_lines]
+        except OSError:
+            pass
+        return "\n".join(lines)
 
     def run(self) -> None:
         if not self.demo_only:
@@ -676,6 +788,8 @@ def make_handler(engine: Engine, port: int):
                 self._json(engine.state())
             elif self.path == "/api/frame":
                 self._json(engine.frame())
+            elif self.path == "/api/report":
+                self._json({"report": engine.report()})
             else:
                 self._json({"error": "not found"}, 404)
 
