@@ -1,8 +1,9 @@
 """RGB Studio - one window that colours the PC, keyboard, mouse and LED strips together.
 
 It talks to OpenRGB (free, https://openrgb.org), which knows how to drive almost every
-RGB brand. Start OpenRGB, turn on its SDK server, then run this app.
-Without OpenRGB the app opens in demo mode, so you can still try the colours on screen.
+RGB brand. The app finds OpenRGB by itself (installed, or just downloaded as a zip),
+starts it with its SDK server on, and keeps retrying until the devices are connected.
+Until then the window shows a preview, so you can already pick colours.
 
     python rgb_studio.py            # opens the window in your browser
     python rgb_studio.py --demo     # demo mode, no OpenRGB needed
@@ -170,24 +171,192 @@ class OpenRGBBackend:
             self.client = None
 
 
+# ---------------------------------------------------------------- finding and starting OpenRGB
+
+OPENRGB_EXE = "openrgb.exe"
+SKIP_DIRS = {"node_modules", "$recycle.bin", "windows", "appdata", "system volume information"}
+
+
+def app_dir() -> Path:
+    # the folder RGB-Studio.exe (or this script) sits in
+    return Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+
+
+def unpack_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or os.path.join(Path.home(), ".local", "share")
+    return Path(base) / "RGBStudio" / "OpenRGB"
+
+
+def user_dirs() -> list[Path]:
+    home = Path.home()
+    names = ("Downloads", "Desktop", "Documents")
+    dirs = [home / n for n in names]
+    for onedrive in (os.environ.get("OneDrive"), home / "OneDrive"):
+        if onedrive:
+            dirs += [Path(onedrive) / n for n in names]
+    return dirs
+
+
+def walk_limited(root: Path, depth: int):
+    """Files under root, at most `depth` folders down, skipping big system folders."""
+    stack = [(Path(root), 0)]
+    while stack:
+        folder, level = stack.pop()
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for e in entries:
+            try:
+                if e.is_file():
+                    yield Path(e.path)
+                elif (e.is_dir(follow_symlinks=False) and level < depth
+                      and not e.name.startswith(".") and e.name.lower() not in SKIP_DIRS):
+                    stack.append((Path(e.path), level + 1))
+            except OSError:
+                continue
+
+
+def unpack_downloaded_zip() -> Path | None:
+    """If OpenRGB was only downloaded as a zip, unpack it for the user."""
+    zips = [f for d in user_dirs() for f in walk_limited(d, 1)
+            if f.suffix.lower() == ".zip" and "openrgb" in f.name.lower()]
+    if not zips:
+        return None
+    newest = max(zips, key=lambda f: f.stat().st_mtime)
+    target = unpack_dir() / newest.stem
+    if not any(f.name.lower() == OPENRGB_EXE for f in walk_limited(target, 3)):
+        import zipfile
+
+        log(f"unpacking {newest} to {target}")
+        try:
+            with zipfile.ZipFile(newest) as z:
+                z.extractall(target)  # zipfile drops '..' and absolute paths
+        except (OSError, zipfile.BadZipFile) as exc:
+            log(f"unpack failed: {exc!r}")
+            return None
+    return next((f for f in walk_limited(target, 3) if f.name.lower() == OPENRGB_EXE), None)
+
+
+def find_openrgb(saved: str | None = None) -> Path | None:
+    """Where OpenRGB is on this computer, or None."""
+    if saved and Path(saved).is_file():
+        return Path(saved)
+    fixed = []
+    for var in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
+        if os.environ.get(var):
+            fixed.append(Path(os.environ[var]) / "OpenRGB" / "OpenRGB.exe")
+    if os.environ.get("LOCALAPPDATA"):
+        fixed.append(Path(os.environ["LOCALAPPDATA"]) / "Programs" / "OpenRGB" / "OpenRGB.exe")
+    for f in fixed:
+        if f.is_file():
+            return f
+    for root, depth in [(unpack_dir(), 3), (app_dir(), 2)] + [(d, 3) for d in user_dirs()]:
+        for f in walk_limited(root, depth):
+            if f.name.lower() == OPENRGB_EXE:
+                return f
+    if os.name != "nt":
+        import shutil
+
+        found = shutil.which("openrgb")
+        if found:
+            return Path(found)
+    return unpack_downloaded_zip()
+
+
+def _no_window() -> dict:
+    return {"creationflags": 0x08000000} if os.name == "nt" else {}  # CREATE_NO_WINDOW
+
+
+def openrgb_running() -> bool:
+    import subprocess
+
+    try:
+        if os.name == "nt":
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq OpenRGB.exe", "/NH"],
+                                 capture_output=True, text=True, timeout=5, **_no_window()).stdout
+            return "openrgb.exe" in out.lower()
+        return subprocess.run(["pgrep", "-if", "openrgb"], capture_output=True, timeout=5).returncode == 0
+    except Exception:
+        return False
+
+
+def stop_openrgb() -> None:
+    import subprocess
+
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/IM", "OpenRGB.exe", "/F"], capture_output=True, timeout=10, **_no_window())
+        else:
+            subprocess.run(["pkill", "-if", "openrgb"], capture_output=True, timeout=10)
+    except Exception:
+        pass
+
+
+def launch_openrgb(path: Path) -> None:
+    """Start OpenRGB minimised, with its SDK server on, as administrator if the user allows."""
+    import subprocess
+
+    args = ["--startminimized", "--server"]
+    log(f"starting {path} {' '.join(args)}")
+    if os.name == "nt":
+        import ctypes
+
+        # "runas" shows the Windows "allow changes?" prompt; admin rights let OpenRGB reach RAM and motherboard lights
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(path), " ".join(args), str(path.parent), 7)
+        if rc > 32:
+            return
+        log(f"admin start refused ({rc}), starting normally")
+        subprocess.Popen([str(path), *args], cwd=str(path.parent), creationflags=0x00000008)  # DETACHED_PROCESS
+    else:
+        subprocess.Popen([str(path), *args], cwd=str(path.parent), start_new_session=True)
+
+
+def log(message: str) -> None:
+    try:
+        p = settings_path().with_name("rgb-studio.log")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if p.exists() and p.stat().st_size > 200_000:
+            p.unlink()
+        with p.open("a", encoding="utf-8") as fh:
+            fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + message + "\n")
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------- engine
+
+# status codes the window explains in Hebrew
+CONNECTED, NO_DEVICES, STARTING, NO_SERVER, STOPPED, NOT_INSTALLED, SEARCHING, DEMO = (
+    "connected", "no_devices", "starting", "no_server", "stopped", "not_installed", "searching", "demo")
+
 
 class Engine:
     FPS = 30
+    RETRY_SECONDS = 3
+    START_GRACE_SECONDS = 40  # OpenRGB needs a while to find every device
 
-    def __init__(self, demo: bool, host: str, port: int):
+    def __init__(self, demo: bool, host: str, port: int,
+                 finder=find_openrgb, launcher=launch_openrgb, is_running=openrgb_running, stopper=stop_openrgb):
         self.lock = threading.RLock()
         self.demo_only = demo
         self.host, self.port = host, port
+        self.finder, self.launcher, self.is_running, self.stopper = finder, launcher, is_running, stopper
         self.backend = DemoBackend()
-        self.devices: list[Device] = []
-        self.error = ""
+        self.devices: list[Device] = self.backend.connect()
+        self.status = DEMO if demo else SEARCHING
+        self.detail = ""
+        self.openrgb_path = ""
+        self.launched_at: float | None = None
+        self.auto_launched = False
         self.settings = dict(DEFAULT_SETTINGS)
         self.disabled_names: set[str] = set()
         self._load()
         self._dirty = True
         self._stop = threading.Event()
-        self.connect()
+        self._wake = threading.Event()
+        if not demo:
+            self.connect()
 
     # -- persistence
     def _load(self) -> None:
@@ -195,6 +364,7 @@ class Engine:
             data = json.loads(settings_path().read_text(encoding="utf-8"))
             self.update_settings(data.get("settings", {}), save=False)
             self.disabled_names = set(data.get("disabled", []))
+            self.openrgb_path = data.get("openrgb_path", "")
         except Exception:
             pass
 
@@ -202,34 +372,113 @@ class Engine:
         try:
             p = settings_path()
             p.parent.mkdir(parents=True, exist_ok=True)
-            disabled = sorted({d.name for d in self.devices if not d.enabled} | (self.disabled_names - {d.name for d in self.devices}))
-            p.write_text(json.dumps({"settings": self.settings, "disabled": disabled}, ensure_ascii=False, indent=2), encoding="utf-8")
+            names = {d.name for d in self.devices}
+            disabled = sorted({d.name for d in self.devices if not d.enabled} | (self.disabled_names - names))
+            p.write_text(json.dumps({"settings": self.settings, "disabled": disabled, "openrgb_path": self.openrgb_path},
+                                    ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass
 
+    @property
+    def connected(self) -> bool:
+        return self.backend.name == "openrgb"
+
     # -- connection
-    def connect(self) -> None:
+    def _use(self, backend, devices) -> None:
         with self.lock:
-            self.backend.close()
-            self.error = ""
-            if not self.demo_only:
-                backend = OpenRGBBackend(self.host, self.port)
-                try:
-                    self.devices = backend.connect()
-                    self.backend = backend
-                    if not self.devices:
-                        self.error = "OpenRGB מחובר, אבל לא מצא ציוד. פתח את OpenRGB ובדוק שהוא רואה את המקלדת והעכבר."
-                except Exception as exc:  # OpenRGB not running / SDK server off
-                    backend.close()
-                    self.error = f"לא הצלחתי להתחבר ל-OpenRGB ({exc.__class__.__name__}). עברתי למצב הדגמה."
-                    self.backend = DemoBackend()
-                    self.devices = self.backend.connect()
-            else:
-                self.backend = DemoBackend()
-                self.devices = self.backend.connect()
+            if backend is not self.backend:
+                self.backend.close()
+            self.backend = backend
+            self.devices = devices
             for d in self.devices:
                 d.enabled = d.name not in self.disabled_names
             self._dirty = True
+
+    def connect(self) -> bool:
+        """One attempt to reach OpenRGB's SDK server. True when real devices are connected."""
+        if self.demo_only:
+            return False
+        backend = OpenRGBBackend(self.host, self.port)
+        try:
+            devices = backend.connect()
+        except Exception as exc:  # OpenRGB not running, or its SDK server is off
+            backend.close()
+            if self.connected:
+                log(f"lost OpenRGB: {exc!r}")
+                demo = DemoBackend()
+                self._use(demo, demo.connect())
+            self.detail = exc.__class__.__name__
+            return False
+        if devices:
+            self._use(backend, devices)
+            self.status, self.detail = CONNECTED, ""
+            log(f"connected, {len(devices)} devices: {', '.join(d.name for d in devices)}")
+            return True
+        # OpenRGB answers but has found nothing (yet): keep the demo preview and ask again later
+        backend.close()
+        self.status = NO_DEVICES
+        return False
+
+    def ensure_connected(self, auto_launch: bool = True) -> None:
+        """Called every few seconds until the real devices are connected."""
+        if self.demo_only or self.connected:
+            return
+        if self.connect():
+            return
+        if self.status == NO_DEVICES:
+            return
+        if self.launched_at and time.monotonic() - self.launched_at < self.START_GRACE_SECONDS:
+            self.status = STARTING
+            return
+        if self.is_running():
+            self.status = NO_SERVER
+            return
+        path = self.finder(self.openrgb_path)
+        if path is None:
+            self.status = NOT_INSTALLED
+            return
+        if str(path) != self.openrgb_path:
+            self.openrgb_path = str(path)
+            self._save()
+        if auto_launch and not self.auto_launched:
+            self.auto_launched = True
+            self.start_openrgb()
+        else:
+            self.status = STOPPED  # found, but not running: the window offers a start button
+
+    def start_openrgb(self, restart: bool = False) -> None:
+        """Start (or restart) OpenRGB with its SDK server on. Used automatically once, then by the button."""
+        if self.demo_only:
+            return
+        if restart and self.is_running():
+            self.stopper()
+            time.sleep(1.5)
+        path = self.finder(self.openrgb_path)
+        if path is None:
+            self.status = NOT_INSTALLED
+            return
+        self.openrgb_path = str(path)
+        self._save()
+        self.status = STARTING
+        self.launched_at = time.monotonic()
+        try:
+            self.launcher(path)
+        except Exception as exc:
+            log(f"could not start OpenRGB: {exc!r}")
+            self.status, self.detail, self.launched_at = NO_SERVER, exc.__class__.__name__, None
+
+    def watch(self) -> None:
+        """Background loop: keeps trying until connected, and notices if OpenRGB goes away."""
+        while not self._stop.is_set():
+            try:
+                self.ensure_connected()
+            except Exception as exc:
+                log(f"watch error: {exc!r}")
+            self._wake.wait(self.RETRY_SECONDS)
+            self._wake.clear()
+
+    def poke(self) -> None:
+        self._wake.set()
 
     # -- changes from the window
     def update_settings(self, data: dict, save: bool = True) -> None:
@@ -267,7 +516,9 @@ class Engine:
         with self.lock:
             return {
                 "backend": self.backend.name,
-                "error": self.error,
+                "status": self.status,
+                "detail": self.detail,
+                "openrgb_path": self.openrgb_path,
                 "settings": self.settings,
                 "devices": [d.info() for d in self.devices],
             }
@@ -278,6 +529,7 @@ class Engine:
 
     # -- the loop that paints the LEDs
     def tick(self, t: float) -> None:
+        lost = False
         with self.lock:
             if not (self._dirty or is_animated(self.settings)):
                 return
@@ -290,9 +542,19 @@ class Engine:
                 try:
                     self.backend.send(d, colors)
                 except Exception as exc:
-                    self.error = f"הקשר עם OpenRGB נותק ({exc.__class__.__name__}). לחץ 'התחבר מחדש'."
+                    log(f"send failed: {exc!r}")
+                    lost = True
+                    break
+            if lost:
+                demo = DemoBackend()
+                self._use(demo, demo.connect())
+                self.status = SEARCHING
+        if lost:
+            self.poke()
 
     def run(self) -> None:
+        if not self.demo_only:
+            threading.Thread(target=self.watch, daemon=True).start()
         start = time.monotonic()
         while not self._stop.is_set():
             self.tick(time.monotonic() - start)
@@ -300,6 +562,7 @@ class Engine:
 
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()
         with self.lock:
             self.backend.close()
 
@@ -358,7 +621,11 @@ def make_handler(engine: Engine, port: int):
                 elif self.path == "/api/device":
                     engine.set_enabled(int(data["id"]), bool(data["enabled"]))
                 elif self.path == "/api/connect":
-                    engine.connect()
+                    engine.ensure_connected(auto_launch=False)
+                elif self.path == "/api/start-openrgb":
+                    threading.Thread(target=engine.start_openrgb, kwargs={"restart": bool(data.get("restart"))},
+                                     daemon=True).start()
+                    time.sleep(0.3)
                 else:
                     return self._json({"error": "not found"}, 404)
             except (ValueError, KeyError, TypeError) as exc:
@@ -384,13 +651,21 @@ def main(argv=None) -> None:
         except Exception:
             pass
 
+    url = f"http://127.0.0.1:{args.port}/"
+    log(f"{APP_NAME} starting (demo={args.demo})")
     engine = Engine(args.demo, args.openrgb_host, args.openrgb_port)
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(engine, args.port))
+    except OSError:
+        # the app is already open: just show its window again
+        print(f"{APP_NAME} כבר פתוח: {url}")
+        if not args.no_browser:
+            webbrowser.open(url)
+        return
     threading.Thread(target=engine.run, daemon=True).start()
 
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(engine, args.port))
-    url = f"http://127.0.0.1:{args.port}/"
     print(f"{APP_NAME} פועל: {url}")
-    print("מצב:", "OpenRGB" if engine.backend.name == "openrgb" else "הדגמה (OpenRGB לא מחובר)")
+    print("מצב:", "מחובר ל-OpenRGB" if engine.connected else "מחפש את OpenRGB ומחבר אותו לבד...")
     print("לסגירה: סגור את החלון הזה או לחץ Ctrl+C")
     if not args.no_browser:
         webbrowser.open(url)

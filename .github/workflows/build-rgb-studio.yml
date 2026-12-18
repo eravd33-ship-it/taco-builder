@@ -48,6 +48,37 @@ jobs:
           done
           echo "app did not start"; exit 1
 
+      - name: "Real test: OpenRGB only downloaded as a zip, the app must unpack, start and connect to it"
+        run: |
+          python - <<'EOF'
+          import json, os, urllib.request
+          # OpenRGB publishes its releases on Codeberg
+          rel = json.load(urllib.request.urlopen("https://codeberg.org/api/v1/repos/OpenRGB/OpenRGB/releases/latest"))
+          names = [a["name"] for a in rel["assets"]]
+          print("release:", rel["tag_name"], names)
+          win = [a for a in rel["assets"] if a["name"].lower().endswith(".zip") and "windows" in a["name"].lower() and "64" in a["name"]]
+          assert win, "no Windows zip in the latest OpenRGB release"
+          target = os.path.join(os.environ["USERPROFILE"], "Downloads", win[0]["name"])
+          os.makedirs(os.path.dirname(target), exist_ok=True)
+          urllib.request.urlretrieve(win[0]["browser_download_url"], target)
+          print("downloaded", target, os.path.getsize(target))
+          EOF
+          dist/RGB-Studio.exe --no-browser --port 6792 &
+          for i in $(seq 1 60); do
+            state=$(curl -sf http://127.0.0.1:6792/api/state || true)
+            status=$(echo "$state" | python -c "import json,sys; print(json.load(sys.stdin)['status'])" 2>/dev/null || echo none)
+            echo "$i: $status"
+            # no RGB hardware on this machine, so "no_devices" means: unpacked, started and connected
+            if [ "$status" = no_devices ] || [ "$status" = connected ]; then ok=1; break; fi
+            sleep 3
+          done
+          echo "---- app log"; cat "$APPDATA/RGBStudio/rgb-studio.log" || true
+          echo "$state"
+          tasklist //FI "IMAGENAME eq OpenRGB.exe" || true
+          taskkill //IM OpenRGB.exe //F || true
+          taskkill //IM RGB-Studio.exe //F || true
+          [ "$ok" = 1 ] || { echo "the app did not connect to OpenRGB"; exit 1; }
+
       - name: Upload
         uses: actions/upload-artifact@v4
         with:

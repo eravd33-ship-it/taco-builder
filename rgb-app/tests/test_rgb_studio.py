@@ -54,21 +54,22 @@ class FakeHandle:
         self.sent = []
 
 
+def fake_devices(handles):
+    return [rs.Device(0, "Razer Keyboard", "keyboard", 5, handles[0]),
+            rs.Device(1, "Logitech Mouse", "mouse", 2, handles[1])]
+
+
 def test_openrgb_backend_gets_the_colours(monkeypatch):
     handles = [FakeHandle(), FakeHandle()]
-
-    def fake_connect(self):
-        return [rs.Device(0, "Razer Keyboard", "keyboard", 5, handles[0]),
-                rs.Device(1, "Logitech Mouse", "mouse", 2, handles[1])]
 
     def fake_send(self, device, colors):
         device.handle.sent.append(list(colors))
 
-    monkeypatch.setattr(rs.OpenRGBBackend, "connect", fake_connect)
+    monkeypatch.setattr(rs.OpenRGBBackend, "connect", lambda self: fake_devices(handles))
     monkeypatch.setattr(rs.OpenRGBBackend, "send", fake_send)
 
     engine = rs.Engine(demo=False, host="127.0.0.1", port=6742)
-    assert engine.backend.name == "openrgb" and engine.error == ""
+    assert engine.connected and engine.status == rs.CONNECTED
     engine.update_settings({"effect": "static", "color": "#00ff00", "brightness": 100})
     engine.tick(0)
     assert handles[0].sent[-1] == [(0, 255, 0)] * 5
@@ -89,15 +90,116 @@ def test_openrgb_backend_gets_the_colours(monkeypatch):
     assert again.settings["color"] == "#ff0000"
 
 
-def test_falls_back_to_demo_when_openrgb_is_missing(monkeypatch):
+class FakePC:
+    """Stands in for the user's computer: where OpenRGB is and whether it runs."""
+
+    def __init__(self, path=None, running=False):
+        self.path, self.running, self.launches, self.stops = path, running, [], 0
+
+    def engine(self):
+        return rs.Engine(demo=False, host="127.0.0.1", port=1, finder=lambda saved: self.path,
+                         launcher=self.launches.append, is_running=lambda: self.running, stopper=self.stop)
+
+    def stop(self):
+        self.stops += 1
+        self.running = False
+
+
+@pytest.fixture
+def no_server(monkeypatch):
     def refuse(self):
         raise ConnectionRefusedError
 
     monkeypatch.setattr(rs.OpenRGBBackend, "connect", refuse)
-    engine = rs.Engine(demo=False, host="127.0.0.1", port=1)
-    assert engine.backend.name == "demo"
-    assert "OpenRGB" in engine.error
-    assert len(engine.devices) == 4
+
+
+def test_not_installed_keeps_the_preview(no_server):
+    pc = FakePC()
+    engine = pc.engine()
+    engine.ensure_connected()
+    assert engine.status == rs.NOT_INSTALLED
+    assert engine.backend.name == "demo" and len(engine.devices) == 4
+    assert pc.launches == []
+
+
+def test_found_openrgb_is_started_once_by_itself(no_server, tmp_path):
+    exe = tmp_path / "OpenRGB.exe"
+    pc = FakePC(path=exe)
+    engine = pc.engine()
+    engine.ensure_connected()
+    assert pc.launches == [exe] and engine.status == rs.STARTING
+    engine.ensure_connected()  # still starting: no second launch
+    assert pc.launches == [exe] and engine.status == rs.STARTING
+    engine.launched_at -= rs.Engine.START_GRACE_SECONDS + 1  # it never came up (user said no)
+    engine.ensure_connected()
+    assert engine.status == rs.STOPPED and len(pc.launches) == 1
+    engine.start_openrgb()  # the "start OpenRGB" button
+    assert len(pc.launches) == 2
+    assert json.loads(rs.settings_path().read_text())["openrgb_path"] == str(exe)
+
+
+def test_running_without_server_can_be_restarted(no_server, tmp_path):
+    pc = FakePC(path=tmp_path / "OpenRGB.exe", running=True)
+    engine = pc.engine()
+    engine.ensure_connected()
+    assert engine.status == rs.NO_SERVER and pc.launches == []
+    engine.start_openrgb(restart=True)
+    assert pc.stops == 1 and len(pc.launches) == 1 and engine.status == rs.STARTING
+
+
+def test_openrgb_without_devices(monkeypatch):
+    monkeypatch.setattr(rs.OpenRGBBackend, "connect", lambda self: [])
+    engine = FakePC().engine()
+    engine.ensure_connected()
+    assert engine.status == rs.NO_DEVICES and not engine.connected
+
+
+def test_lost_connection_goes_back_to_searching(monkeypatch):
+    handles = [FakeHandle(), FakeHandle()]
+    monkeypatch.setattr(rs.OpenRGBBackend, "connect", lambda self: fake_devices(handles))
+
+    def broken(self, device, colors):
+        raise ConnectionResetError
+
+    monkeypatch.setattr(rs.OpenRGBBackend, "send", broken)
+    engine = FakePC().engine()
+    assert engine.connected
+    engine.tick(0)
+    assert not engine.connected and engine.status == rs.SEARCHING
+
+
+@pytest.fixture
+def fake_home(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / "Downloads").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    for var in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "OneDrive"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    return home
+
+
+def test_finds_openrgb_extracted_in_downloads(fake_home):
+    assert rs.find_openrgb() is None
+    exe = fake_home / "Downloads" / "OpenRGB Windows 64-bit" / "OpenRGB.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"MZ")
+    assert rs.find_openrgb() == exe
+
+
+def test_unpacks_openrgb_zip_from_downloads(fake_home, tmp_path):
+    import zipfile
+
+    with zipfile.ZipFile(fake_home / "Downloads" / "OpenRGB_0.9_Windows_64_b5f46e3.zip", "w") as z:
+        z.writestr("OpenRGB Windows 64-bit/OpenRGB.exe", b"MZ")
+        z.writestr("../evil.txt", b"x")
+    found = rs.find_openrgb()
+    assert found is not None and found.name == "OpenRGB.exe"
+    assert str(found).startswith(str(tmp_path / "local"))
+    assert not (tmp_path / "local" / "RGBStudio" / "evil.txt").exists()
+    assert rs.find_openrgb() == found  # second time: no unpacking again
 
 
 @pytest.fixture

@@ -29,12 +29,25 @@
   main { display: grid; grid-template-columns: 1fr 360px; gap: 20px; padding: 20px 24px; max-width: 1280px; margin: 0 auto; }
   @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
 
-  .banner {
-    grid-column: 1 / -1; background: #2a2210; border: 1px solid #5a4614; color: #ffd27a;
-    padding: 10px 14px; border-radius: 10px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  .setup {
+    grid-column: 1 / -1; background: #1a1708; border: 1px solid #5a4614; border-radius: 14px;
+    padding: 16px 20px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
   }
-  .banner[hidden] { display: none; }
-  .banner b { color: #fff0c8; }
+  .setup[hidden] { display: none; }
+  .setup .icon { font-size: 34px; line-height: 1; }
+  .setup .text { flex: 1 1 380px; }
+  .setup h3 { margin: 0 0 4px; font-size: 17px; color: #ffe2a0; }
+  .setup p, .setup ol { margin: 4px 0; color: #e9dcbc; }
+  .setup ol { padding-inline-start: 20px; }
+  .setup b { color: #fff; }
+  .setup .actions { display: flex; flex-direction: column; gap: 8px; min-width: 210px; }
+  .setup a.btn, .setup button.btn { text-align: center; text-decoration: none; }
+  .btn.big { background: var(--accent); color: #001418; border: 0; font-weight: 700; padding: 12px 16px; }
+  .btn.big:hover { filter: brightness(1.1); }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid #ffd27a; border-top-color: transparent;
+          border-radius: 50%; animation: spin 1s linear infinite; vertical-align: -2px; margin-inline-end: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .note { font-size: 13px; color: var(--muted); }
 
   /* ---------- the desk preview ---------- */
   .stage {
@@ -100,8 +113,6 @@
   .row { display: flex; gap: 8px; }
   .btn { flex: 1; background: #1b2130; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; font: inherit; }
   .btn:hover { border-color: var(--muted); }
-  .help { font-size: 13px; color: var(--muted); }
-  .help ol { margin: 6px 0 0; padding-inline-start: 18px; }
 </style>
 </head>
 <body>
@@ -111,9 +122,10 @@
 </header>
 
 <main>
-  <div class="banner" id="banner" hidden>
-    <span id="bannerText"></span>
-    <button class="btn" style="flex:0 0 auto" id="retry2">התחבר מחדש</button>
+  <div class="setup" id="setup" hidden aria-live="polite">
+    <div class="icon" id="setupIcon">🔌</div>
+    <div class="text" id="setupText"></div>
+    <div class="actions" id="setupActions"></div>
   </div>
 
   <section class="stage" aria-label="תצוגה מקדימה">
@@ -162,14 +174,6 @@
     <div class="row">
       <button class="btn" id="retry">התחבר מחדש</button>
       <button class="btn" id="offBtn">כבה הכל</button>
-    </div>
-    <div class="help" id="help" hidden>
-      <b>איך מחברים את הציוד האמיתי:</b>
-      <ol>
-        <li>התקן והפעל את OpenRGB (חינם, openrgb.org).</li>
-        <li>בלשונית <b>SDK Server</b> לחץ <b>Start Server</b>.</li>
-        <li>חזור לכאן ולחץ <b>התחבר מחדש</b>.</li>
-      </ol>
     </div>
   </aside>
 </main>
@@ -220,7 +224,7 @@ EFFECTS.forEach(([id, label]) => {
 $('brightness').oninput = (e) => { $('bOut').textContent = e.target.value; change({ brightness: +e.target.value }); };
 $('speed').oninput = (e) => { $('sOut').textContent = e.target.value; change({ speed: +e.target.value }); };
 $('offBtn').onclick = () => change({ effect: 'off' });
-$('retry').onclick = $('retry2').onclick = async () => { $('status').textContent = 'מתחבר…'; render(await api('/api/connect', {})); };
+$('retry').onclick = async () => { $('status').textContent = 'מתחבר…'; render(await api('/api/connect', {})); };
 
 let pending = null, timer = null;
 function change(patch) {
@@ -236,13 +240,14 @@ function render(s) {
   state = s;
   const live = s.backend === 'openrgb';
   $('pill').classList.toggle('live', live);
-  $('status').textContent = live ? `מחובר ל-OpenRGB · ${s.devices.length} מכשירים` : 'מצב הדגמה';
-  $('banner').hidden = !s.error;
-  $('bannerText').textContent = s.error;
-  $('help').hidden = live;
+  $('status').textContent = live ? `מחובר · ${s.devices.length} מכשירים` : (s.status === 'demo' ? 'מצב הדגמה' : 'הציוד עוד לא מחובר');
+  renderSetup(s);
 
   const list = $('devices'); list.innerHTML = '';
-  s.devices.forEach((d) => {
+  if (!live && s.status !== 'demo') {
+    list.innerHTML = '<p class="note">המקלדת, העכבר והלדים שלך יופיעו כאן ברגע שהחיבור יצליח. עד אז אפשר כבר לבחור צבע ואפקט בתצוגה.</p>';
+  }
+  if (live || s.status === 'demo') s.devices.forEach((d) => {
     const l = document.createElement('label');
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = d.enabled;
     cb.onchange = async () => render(await api('/api/device', { id: d.id, enabled: cb.checked }));
@@ -255,6 +260,80 @@ function render(s) {
   }
   $('v-led').style.opacity = s.devices.some((d) => d.kind === 'led') ? 1 : .25;
   renderControls();
+}
+
+const DOWNLOAD_URL = 'https://openrgb.org';
+const SETUP = {
+  searching: { icon: '🔎', html: '<h3><span class="spin"></span>מחפש את OpenRGB במחשב…</h3><p>רק כמה שניות.</p>', actions: [] },
+  not_installed: {
+    icon: '⬇️',
+    html: `<h3>חסר דבר אחד: OpenRGB (חינם)</h3>
+      <p>OpenRGB הוא ה"גשר" שדרכו האפליקציה מדברת עם המקלדת, העכבר, הלדים והמחשב.</p>
+      <ol><li>לחץ על <b>הורד את OpenRGB</b> ובאתר בחר את הגרסה ל-<b>Windows</b>.</li>
+      <li>זהו. <b>לא צריך לפתוח או להתקין כלום</b>: ברגע שהקובץ ירד לתיקיית ההורדות, האפליקציה תמצא אותו, תפתח אותו ותתחבר לבד.</li></ol>
+      <p class="note"><span class="spin"></span>בודק שוב כל כמה שניות…</p>`,
+    actions: [['link', 'הורד את OpenRGB', DOWNLOAD_URL, 'big'], ['connect', 'כבר הורדתי – חפש שוב']],
+  },
+  starting: {
+    icon: '⏳',
+    html: `<h3><span class="spin"></span>מפעיל את OpenRGB ומחפש את הציוד…</h3>
+      <p>אם Windows שואל <b>"לאפשר לאפליקציה לבצע שינויים?"</b> – לחץ <b>כן</b>. ככה הוא מגיע גם ללדים של המחשב עצמו.</p>
+      <p class="note">זה לוקח עד חצי דקה בפעם הראשונה.</p>`,
+    actions: [],
+  },
+  stopped: {
+    icon: '▶️',
+    html: '<h3>מצאתי את OpenRGB, אבל הוא סגור</h3><p>לחץ כדי להפעיל אותו. אם Windows שואל "לאפשר שינויים?" – לחץ <b>כן</b>.</p>',
+    actions: [['start', 'הפעל את OpenRGB', null, 'big']],
+  },
+  no_server: {
+    icon: '🔧',
+    html: `<h3>OpenRGB פתוח, אבל החיבור שלו כבוי</h3>
+      <p>לחץ על הכפתור ואני אפעיל אותו מחדש עם החיבור דלוק.</p>
+      <p class="note">או ידנית: בחלון של OpenRGB ← לשונית <b>SDK Server</b> ← <b>Start Server</b>.</p>`,
+    actions: [['restart', 'הפעל מחדש את OpenRGB', null, 'big'], ['connect', 'בדוק שוב']],
+  },
+  no_devices: {
+    icon: '🖱️',
+    html: `<h3><span class="spin"></span>OpenRGB פועל, אבל עוד לא מצא ציוד</h3>
+      <ol><li>חכה חצי דקה – הוא סורק.</li>
+      <li>סגור תוכנות RGB אחרות שתופסות את הציוד: <b>Razer Synapse, Logitech G HUB, Corsair iCUE, SteelSeries GG, Armoury Crate</b>.</li>
+      <li>לחץ <b>הפעל מחדש כמנהל</b> ואשר את חלון Windows.</li></ol>`,
+    actions: [['restart', 'הפעל מחדש כמנהל', null, 'big'], ['connect', 'בדוק שוב']],
+  },
+};
+
+function renderSetup(s) {
+  const card = SETUP[s.status];
+  $('setup').hidden = !card;
+  if (!card) return;
+  if ($('setup').dataset.status === s.status) return;  // don't rebuild while the user reads it
+  $('setup').dataset.status = s.status;
+  $('setupIcon').textContent = card.icon;
+  $('setupText').innerHTML = card.html;
+  const box = $('setupActions'); box.innerHTML = '';
+  for (const [kind, label, href, style] of card.actions) {
+    const el = document.createElement(kind === 'link' ? 'a' : 'button');
+    el.className = 'btn' + (style ? ' ' + style : ''); el.textContent = label;
+    if (kind === 'link') { el.href = href; el.target = '_blank'; el.rel = 'noopener'; }
+    else el.onclick = async () => {
+      el.disabled = true;
+      try {
+        if (kind === 'connect') render(await api('/api/connect', {}));
+        else render(await api('/api/start-openrgb', { restart: kind === 'restart' }));
+      } finally { el.disabled = false; }
+    };
+    box.appendChild(el);
+  }
+}
+
+async function refresh() {
+  try {
+    const s = await api('/api/state');
+    const changed = !state || s.status !== state.status || s.backend !== state.backend || s.devices.length !== state.devices.length;
+    if (changed) render(s); else { state.status = s.status; }
+  } catch (e) { /* app closed */ }
+  setTimeout(refresh, 2000);
 }
 
 function renderControls() {
@@ -293,7 +372,7 @@ async function loop() {
   setTimeout(loop, 50);
 }
 
-api('/api/state').then((s) => { render(s); loop(); });
+api('/api/state').then((s) => { render(s); loop(); setTimeout(refresh, 2000); });
 </script>
 </body>
 </html>
