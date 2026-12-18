@@ -15,6 +15,10 @@ on:
         description: "Publish a temporary pre-release signed with a one-off key (cannot self-update)"
         type: boolean
         default: false
+      screenshot:
+        description: "Install the APK on an emulator and attach screenshots to the escape-mode-preview release"
+        type: boolean
+        default: false
   push:
     paths:
       - "escape-mode/**"
@@ -102,3 +106,52 @@ jobs:
             --target "$GITHUB_SHA" \
             --prerelease \
             --latest=false
+
+  # Installs the APK on an Android emulator and takes screenshots of the main screen.
+  preview:
+    needs: build
+    if: inputs.screenshot
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to attach the screenshots to a release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: escape-mode-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install -r escape-mode.apk
+            adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER com.zombieplay.escape
+            adb shell monkey -p com.zombieplay.escape -c android.intent.category.LAUNCHER 1
+            sleep 10
+            adb exec-out screencap -p > screen-1.png
+            adb shell input swipe 540 1800 540 700 400
+            sleep 3
+            adb exec-out screencap -p > screen-2.png
+            adb shell input swipe 540 1800 540 700 400
+            sleep 3
+            adb exec-out screencap -p > screen-3.png
+            adb shell input keyevent KEYCODE_HOME
+            sleep 3
+            adb exec-out screencap -p > home.png
+
+      - name: Attach the screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view escape-mode-preview -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create escape-mode-preview -R "$GITHUB_REPOSITORY" --prerelease --latest=false \
+              --title "מצב בריחה: צילומי מסך" --notes "צילומי מסך מאמולטור, נוצרים אוטומטית." --target "$GITHUB_SHA"
+          gh release upload escape-mode-preview screen-1.png screen-2.png screen-3.png home.png --clobber -R "$GITHUB_REPOSITORY"
