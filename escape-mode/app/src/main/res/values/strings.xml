@@ -5,8 +5,8 @@
     <string name="channel_name">התראות בריחה</string>
     <string name="channel_desc">רטט והתראה כשנכנסים לאזור מסוכן</string>
     <string name="subtitle">רטט והתראה בכל כניסה לאחד המקומות ברשימה, גם כשהאפליקציה סגורה.</string>
-    <string name="status_on">🟢 מצב בריחה פעיל</string>
-    <string name="status_off">⚪ מצב בריחה כבוי</string>
+    <string name="status_on">מצב בריחה פעיל</string>
+    <string name="status_off">מצב בריחה כבוי</string>
     <string name="btn_enable">🧟 הפעל מצב בריחה</string>
     <string name="btn_disable">כבה מצב בריחה</string>
     <string name="btn_test">🔔 בדיקה: רטט והתראה עכשיו</string>

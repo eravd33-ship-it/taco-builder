@@ -15,6 +15,9 @@ import android.text.InputType
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.Switch
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -30,6 +33,9 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var status: TextView
     private lateinit var toggle: Button
+    private lateinit var statusCard: LinearLayout
+    private lateinit var statusIcon: ImageView
+    private lateinit var enabledSwitch: Switch
     private lateinit var placesBox: LinearLayout
     private lateinit var soundLabel: TextView
     private lateinit var voicesBox: LinearLayout
@@ -79,6 +85,9 @@ class MainActivity : ComponentActivity() {
         toggle = findViewById(R.id.toggle)
         placesBox = findViewById(R.id.places)
 
+        statusCard = findViewById(R.id.statusCard)
+        statusIcon = findViewById(R.id.statusIcon)
+        enabledSwitch = findViewById(R.id.enabledSwitch)
         toggle.setOnClickListener {
             if (PlaceStore.isEnabled(this)) disable() else enable()
         }
@@ -468,35 +477,16 @@ class MainActivity : ComponentActivity() {
         if (voices.isEmpty()) {
             voicesBox.addView(TextView(this).apply {
                 text = "עדיין אין קולות. הקליטו חברים או משפחה, או שתפו לכאן הודעה קולית מוואטסאפ."
-                setTextColor(ContextCompat.getColor(context, R.color.zombie_text))
+                setTextColor(color(R.color.zombie_dim))
             })
             return
         }
-        val pad = (12 * resources.displayMetrics.density).toInt()
         voices.forEach { voice ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundResource(R.drawable.card)
-                setPadding(pad, pad / 2, pad / 2, pad / 2)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = pad / 2 }
-            }
-            row.addView(TextView(this).apply {
-                text = "🗣 ${voice.name}"
-                setTextColor(ContextCompat.getColor(context, R.color.zombie_text))
-                textSize = 15f
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            val row = rowCard("🗣", voice.name, null, null)
+            row.addView(circleButton(R.drawable.ic_play, R.drawable.circle_green, "השמע") {
+                SoundPlayer.playVoice(this, voice)
             })
-            row.addView(Button(this).apply {
-                text = "▶"
-                setOnClickListener { SoundPlayer.playVoice(this@MainActivity, voice) }
-            })
-            row.addView(Button(this).apply {
-                text = "🗑"
-                setOnClickListener { confirmDeleteVoice(voice) }
-            })
+            row.addView(circleButton(R.drawable.ic_trash, R.drawable.circle_red, "מחק") { confirmDeleteVoice(voice) })
             voicesBox.addView(row)
         }
     }
@@ -566,15 +556,77 @@ class MainActivity : ComponentActivity() {
     private fun refresh() {
         val enabled = PlaceStore.isEnabled(this)
         val permsOk = GeofenceManager.hasAllPermissions(this)
+        val active = enabled && permsOk
         status.text = when {
-            enabled && permsOk -> getString(R.string.status_on)
-            enabled -> "⚠️ חסרה הרשאת מיקום \"כל הזמן\". לחצו כבה ואז הפעל שוב"
+            active -> getString(R.string.status_on)
+            enabled -> "חסרה הרשאת מיקום \"כל הזמן\""
             else -> getString(R.string.status_off)
         }
+        status.setTextColor(color(if (active) R.color.zombie_green else R.color.zombie_dim))
+        statusCard.setBackgroundResource(if (active) R.drawable.card_glow else R.drawable.card_off)
+        statusIcon.alpha = if (active) 1f else 0.35f
+        enabledSwitch.setOnCheckedChangeListener(null)
+        enabledSwitch.isChecked = enabled
+        enabledSwitch.setOnCheckedChangeListener { _, on ->
+            if (on != PlaceStore.isEnabled(this)) {
+                // onResume refreshes the switch after the permission screens
+                if (on) enable() else disable()
+            }
+        }
         toggle.setText(if (enabled) R.string.btn_disable else R.string.btn_enable)
-        soundLabel.text = "הצליל הנוכחי: " + SoundSettings.label(this)
+        soundLabel.text = "הצליל הנוכחי:  " + SoundSettings.label(this)
         renderVoices()
         renderPlaces()
+    }
+
+    private fun color(res: Int) = ContextCompat.getColor(this, res)
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** A dark rounded card row: [emoji] [title / subtitle] [buttons…] (right to left). */
+    private fun rowCard(emoji: String, title: String, subtitle: String?, onClick: (() -> Unit)?): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.card)
+            minimumHeight = dp(64)
+            setPadding(dp(14), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+            if (onClick != null) setOnClickListener { onClick() }
+        }
+        row.addView(TextView(this).apply {
+            text = emoji
+            textSize = 26f
+            setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(12) }
+        })
+        row.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(TextView(context).apply {
+                text = title
+                setTextColor(color(R.color.zombie_text))
+                textSize = 16f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            if (subtitle != null) addView(TextView(context).apply {
+                text = subtitle
+                setTextColor(color(R.color.zombie_dim))
+                textSize = 13f
+            })
+        })
+        return row
+    }
+
+    private fun circleButton(icon: Int, bg: Int, desc: String, onClick: () -> Unit) = ImageButton(this).apply {
+        setImageResource(icon)
+        setBackgroundResource(bg)
+        contentDescription = desc
+        layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(8) }
+        setOnClickListener { onClick() }
     }
 
     private fun renderPlaces() {
@@ -583,34 +635,13 @@ class MainActivity : ComponentActivity() {
         if (places.isEmpty()) {
             placesBox.addView(TextView(this).apply {
                 text = "אין מקומות. הוסיפו מקום למטה."
-                setTextColor(ContextCompat.getColor(context, R.color.zombie_text))
+                setTextColor(color(R.color.zombie_dim))
             })
             return
         }
-        val pad = (12 * resources.displayMetrics.density).toInt()
         places.forEach { place ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setBackgroundResource(R.drawable.card)
-                setPadding(pad, pad / 2, pad / 2, pad / 2)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = pad / 2 }
-            }
-            val label = TextView(this).apply {
-                text = "📍 ${place.name}\nרדיוס ${place.radius.toInt()} מ׳ · לחצו לפתיחה במפה"
-                setTextColor(ContextCompat.getColor(context, R.color.zombie_text))
-                textSize = 15f
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener { openMap(place) }
-            }
-            val delete = Button(this).apply {
-                text = "🗑"
-                setOnClickListener { confirmDelete(place) }
-            }
-            row.addView(label)
-            row.addView(delete)
+            val row = rowCard("📍", place.name, "רדיוס ${place.radius.toInt()} מ׳ · לחצו לפתיחה במפה") { openMap(place) }
+            row.addView(circleButton(R.drawable.ic_trash, R.drawable.circle_red, "מחק") { confirmDelete(place) })
             placesBox.addView(row)
         }
     }
