@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="zombie_green">#57D163</color>
+    <color name="zombie_dark">#0A0F0C</color>
+    <color name="zombie_card">#161D18</color>
+    <color name="zombie_text">#F1F5F2</color>
+    <color name="zombie_dim">#97A39B</color>
+    <color name="zombie_red">#FF6B6B</color>
+    <color name="zombie_line">#2A342D</color>
+
+    <style name="Theme.EscapeMode" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/zombie_green</item>
+        <item name="android:colorAccent">@color/zombie_green</item>
+        <item name="android:windowBackground">@drawable/bg_screen</item>
+        <item name="android:statusBarColor">@color/zombie_dark</item>
+        <item name="android:navigationBarColor">@color/zombie_dark</item>
+        <item name="android:textColorPrimary">@color/zombie_text</item>
+        <item name="android:buttonStyle">@style/DarkButton</item>
+    </style>
+
+    <style name="DarkButton" parent="android:Widget.Material.Button">
+        <item name="android:background">@drawable/btn_dark</item>
+        <item name="android:textColor">@color/zombie_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:layout_marginTop">6dp</item>
+        <item name="android:layout_marginBottom">6dp</item>
+    </style>
+
+    <style name="SectionTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">26dp</item>
+        <item name="android:layout_marginBottom">6dp</item>
+        <item name="android:textColor">@color/zombie_green</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>
