@@ -110,7 +110,8 @@
   .devices { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
   .devices label { display: flex; gap: 10px; align-items: center; background: #1b2130; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
   .devices small { color: var(--muted); margin-inline-start: auto; }
-  .admin-tip { margin-top: 4px; font-size: 13px; color: #ffd27a; background: #1a1708; border: 1px solid #5a4614; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+  .admin-tip ol { margin: 4px 0; padding-inline-start: 18px; }
+  .admin-tip { margin-top: 8px; font-size: 13px; line-height: 1.55; color: #ffd27a; background: #1a1708; border: 1px solid #5a4614; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
   .row { display: flex; gap: 8px; }
   .btn { flex: 1; background: #1b2130; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; font: inherit; }
   .btn:hover { border-color: var(--muted); }
@@ -245,6 +246,7 @@ function render(s) {
   renderSetup(s);
 
   const list = $('devices'); list.innerHTML = '';
+  document.querySelectorAll('.admin-tip').forEach((t) => t.remove());
   if (!live && s.status !== 'demo') {
     list.innerHTML = '<p class="note">המקלדת, העכבר והלדים שלך יופיעו כאן ברגע שהחיבור יצליח. עד אז אפשר כבר לבחור צבע ואפקט בתצוגה.</p>';
   }
@@ -256,12 +258,28 @@ function render(s) {
     const kind = document.createElement('small'); kind.textContent = KIND_LABEL[d.kind] || d.kind;
     l.append(cb, name, kind); list.appendChild(l);
   });
-  if (live && !s.admin) {
-    const tip = document.createElement('div'); tip.className = 'admin-tip';
-    tip.innerHTML = '<span><b>הלדים של המחשב עצמו לא מופיעים?</b> OpenRGB רץ בלי הרשאת מנהל. לחץ כאן ואשר בחלון של Windows (<b>כן</b>).</span>';
-    const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'הפעל מחדש כמנהל';
-    b.onclick = async () => { b.disabled = true; render(await api('/api/start-openrgb', { restart: true })); };
-    tip.appendChild(b); list.appendChild(tip);
+  if (live) {
+    const has = (k) => s.devices.some((d) => d.kind === k);
+    const tips = [];
+    if (!has('pc')) tips.push(`<b>המחשב לא מופיע?</b> ללדים של הזיכרונות ולוח האם OpenRGB צריך את הדרייבר החינמי <b>PawnIO</b> והרשאת מנהל:
+      <ol><li>לחץ <b>התקן PawnIO</b> (האתר הרשמי), הורד והתקן.</li><li>חזור ולחץ <b>הפעל מחדש כמנהל</b>, ובחלון של Windows לחץ <b>כן</b>.</li></ol>
+      אם הלדים של המארז או המאווררים נשלטים מ<b>כפתור על המחשב או משלט</b>, הם לא מחוברים למחשב ואי אפשר לשלוט בהם מתוכנה.`);
+    if (!has('keyboard')) tips.push(`<b>המקלדת לא מופיעה?</b> סגור את התוכנה של היצרן (Synapse, G HUB, iCUE, SteelSeries GG...) ולחץ <b>הפעל מחדש כמנהל</b>.
+      אם היא עדיין לא מופיעה, כנראה ש-OpenRGB לא תומך בדגם הזה.`);
+    if (!tips.length && !s.admin) tips.push('<b>חסר משהו?</b> OpenRGB רץ בלי הרשאת מנהל. לחץ <b>הפעל מחדש כמנהל</b> ואשר בחלון של Windows.');
+    if (tips.length) {
+      const tip = document.createElement('div'); tip.className = 'admin-tip';
+      tip.innerHTML = tips.map((t) => `<span>${t}</span>`).join('');
+      const row = document.createElement('div'); row.className = 'row';
+      if (!has('pc')) {
+        const a = document.createElement('a'); a.className = 'btn'; a.textContent = 'התקן PawnIO';
+        a.href = 'https://pawnio.eu'; a.target = '_blank'; a.rel = 'noopener'; a.style.textAlign = 'center'; a.style.textDecoration = 'none';
+        row.appendChild(a);
+      }
+      const b = document.createElement('button'); b.className = 'btn big'; b.textContent = 'הפעל מחדש כמנהל';
+      b.onclick = async () => { b.disabled = true; render(await api('/api/start-openrgb', { restart: true })); };
+      row.appendChild(b); tip.appendChild(row); list.after(tip);
+    }
   }
   for (const k of ['pc', 'keyboard', 'mouse']) {
     $('g-' + k).classList.toggle('none', !s.devices.some((d) => d.kind === k));
