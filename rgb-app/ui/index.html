@@ -269,10 +269,15 @@ const SETUP = {
     icon: '⬇️',
     html: `<h3>חסר דבר אחד: OpenRGB (חינם)</h3>
       <p>OpenRGB הוא ה"גשר" שדרכו האפליקציה מדברת עם המקלדת, העכבר, הלדים והמחשב.</p>
-      <ol><li>לחץ על <b>הורד את OpenRGB</b> ובאתר בחר את הגרסה ל-<b>Windows</b>.</li>
-      <li>זהו. <b>לא צריך לפתוח או להתקין כלום</b>: ברגע שהקובץ ירד לתיקיית ההורדות, האפליקציה תמצא אותו, תפתח אותו ותתחבר לבד.</li></ol>
-      <p class="note"><span class="spin"></span>בודק שוב כל כמה שניות…</p>`,
-    actions: [['link', 'הורד את OpenRGB', DOWNLOAD_URL, 'big'], ['connect', 'כבר הורדתי – חפש שוב']],
+      <p>לחץ על <b>התקן לי את OpenRGB</b> – האפליקציה תוריד את הגרסה הרשמית, תפעיל אותה ותתחבר לציוד לבד.
+      אם Windows שואל <b>"לאפשר לאפליקציה לבצע שינויים?"</b> – לחץ <b>כן</b>.</p>
+      <p class="note">כבר הורדת אותו בעצמך? לא צריך לעשות כלום – אני מוצא אותו גם בתיקיית ההורדות.</p>`,
+    actions: [['install', 'התקן לי את OpenRGB', null, 'big'], ['link', 'להורדה ידנית מהאתר', DOWNLOAD_URL]],
+  },
+  downloading: {
+    icon: '⬇️',
+    html: '<h3><span class="spin"></span>מוריד את OpenRGB… <span id="pct">0</span>%</h3><p>רגע אחד, אחר כך אפעיל אותו ואתחבר לבד.</p>',
+    actions: [],
   },
   starting: {
     icon: '⏳',
@@ -307,10 +312,14 @@ function renderSetup(s) {
   const card = SETUP[s.status];
   $('setup').hidden = !card;
   if (!card) return;
-  if ($('setup').dataset.status === s.status) return;  // don't rebuild while the user reads it
-  $('setup').dataset.status = s.status;
+  if (s.status === 'downloading' && $('pct')) $('pct').textContent = s.progress;
+  const key = s.status + '|' + s.detail;
+  if ($('setup').dataset.key === key) return;  // don't rebuild while the user reads it
+  $('setup').dataset.key = key;
   $('setupIcon').textContent = card.icon;
-  $('setupText').innerHTML = card.html;
+  $('setupText').innerHTML = card.html +
+    (s.detail === 'download_failed' ? '<p><b>ההורדה האוטומטית לא הצליחה.</b> לחץ "להורדה ידנית מהאתר", הורד את הגרסה ל-Windows (קובץ zip) – והאפליקציה תמצא אותו לבד.</p>' : '');
+  if (s.status === 'downloading') $('pct').textContent = s.progress;
   const box = $('setupActions'); box.innerHTML = '';
   for (const [kind, label, href, style] of card.actions) {
     const el = document.createElement(kind === 'link' ? 'a' : 'button');
@@ -320,6 +329,7 @@ function renderSetup(s) {
       el.disabled = true;
       try {
         if (kind === 'connect') render(await api('/api/connect', {}));
+        else if (kind === 'install') render(await api('/api/install-openrgb', {}));
         else render(await api('/api/start-openrgb', { restart: kind === 'restart' }));
       } finally { el.disabled = false; }
     };
@@ -330,10 +340,11 @@ function renderSetup(s) {
 async function refresh() {
   try {
     const s = await api('/api/state');
-    const changed = !state || s.status !== state.status || s.backend !== state.backend || s.devices.length !== state.devices.length;
+    const changed = !state || s.status !== state.status || s.backend !== state.backend || s.devices.length !== state.devices.length
+      || s.progress !== state.progress || s.detail !== state.detail;
     if (changed) render(s); else { state.status = s.status; }
   } catch (e) { /* app closed */ }
-  setTimeout(refresh, 2000);
+  setTimeout(refresh, state && state.status === 'downloading' ? 500 : 2000);
 }
 
 function renderControls() {

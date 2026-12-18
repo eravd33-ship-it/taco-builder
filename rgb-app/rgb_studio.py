@@ -264,6 +264,46 @@ def find_openrgb(saved: str | None = None) -> Path | None:
     return unpack_downloaded_zip()
 
 
+OPENRGB_RELEASES_API = "https://codeberg.org/api/v1/repos/OpenRGB/OpenRGB/releases/latest"  # official releases
+
+
+def download_openrgb(progress=lambda pct: None) -> Path:
+    """Download the official OpenRGB for Windows, unpack it, and return OpenRGB.exe."""
+    import urllib.request
+    import zipfile
+
+    headers = {"User-Agent": APP_NAME}
+    with urllib.request.urlopen(urllib.request.Request(OPENRGB_RELEASES_API, headers=headers), timeout=30) as r:
+        release = json.load(r)
+    assets = [a for a in release.get("assets", [])
+              if a["name"].lower().endswith(".zip") and "windows_64" in a["name"].lower()]
+    if not assets:
+        raise RuntimeError("no Windows 64-bit zip in the latest OpenRGB release")
+    asset = assets[0]
+    folder = unpack_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    zip_path = folder / asset["name"]
+    log(f"downloading {asset['browser_download_url']}")
+    with urllib.request.urlopen(urllib.request.Request(asset["browser_download_url"], headers=headers), timeout=60) as r, \
+            zip_path.open("wb") as out:
+        total = int(r.headers.get("Content-Length") or asset.get("size") or 0)
+        done = 0
+        while chunk := r.read(256 * 1024):
+            out.write(chunk)
+            done += len(chunk)
+            if total:
+                progress(min(99, done * 100 // total))
+    target = folder / zip_path.stem
+    with zipfile.ZipFile(zip_path) as z:
+        z.extractall(target)
+    zip_path.unlink(missing_ok=True)
+    exe = next((f for f in walk_limited(target, 3) if f.name.lower() == OPENRGB_EXE), None)
+    if exe is None:
+        raise RuntimeError("OpenRGB.exe not found in the download")
+    progress(100)
+    return exe
+
+
 def _no_window() -> dict:
     return {"creationflags": 0x08000000} if os.name == "nt" else {}  # CREATE_NO_WINDOW
 
@@ -276,7 +316,7 @@ def openrgb_running() -> bool:
             out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq OpenRGB.exe", "/NH"],
                                  capture_output=True, text=True, timeout=5, **_no_window()).stdout
             return "openrgb.exe" in out.lower()
-        return subprocess.run(["pgrep", "-if", "openrgb"], capture_output=True, timeout=5).returncode == 0
+        return subprocess.run(["pgrep", "-ix", "openrgb"], capture_output=True, timeout=5).returncode == 0
     except Exception:
         return False
 
@@ -288,7 +328,7 @@ def stop_openrgb() -> None:
         if os.name == "nt":
             subprocess.run(["taskkill", "/IM", "OpenRGB.exe", "/F"], capture_output=True, timeout=10, **_no_window())
         else:
-            subprocess.run(["pkill", "-if", "openrgb"], capture_output=True, timeout=10)
+            subprocess.run(["pkill", "-ix", "openrgb"], capture_output=True, timeout=10)
     except Exception:
         pass
 
@@ -327,8 +367,8 @@ def log(message: str) -> None:
 # ---------------------------------------------------------------- engine
 
 # status codes the window explains in Hebrew
-CONNECTED, NO_DEVICES, STARTING, NO_SERVER, STOPPED, NOT_INSTALLED, SEARCHING, DEMO = (
-    "connected", "no_devices", "starting", "no_server", "stopped", "not_installed", "searching", "demo")
+CONNECTED, NO_DEVICES, STARTING, NO_SERVER, STOPPED, NOT_INSTALLED, DOWNLOADING, SEARCHING, DEMO = (
+    "connected", "no_devices", "starting", "no_server", "stopped", "not_installed", "downloading", "searching", "demo")
 
 
 class Engine:
@@ -337,11 +377,14 @@ class Engine:
     START_GRACE_SECONDS = 40  # OpenRGB needs a while to find every device
 
     def __init__(self, demo: bool, host: str, port: int,
-                 finder=find_openrgb, launcher=launch_openrgb, is_running=openrgb_running, stopper=stop_openrgb):
+                 finder=find_openrgb, launcher=launch_openrgb, is_running=openrgb_running, stopper=stop_openrgb,
+                 downloader=download_openrgb):
         self.lock = threading.RLock()
         self.demo_only = demo
         self.host, self.port = host, port
         self.finder, self.launcher, self.is_running, self.stopper = finder, launcher, is_running, stopper
+        self.downloader = downloader
+        self.progress = 0
         self.backend = DemoBackend()
         self.devices: list[Device] = self.backend.connect()
         self.status = DEMO if demo else SEARCHING
@@ -407,7 +450,6 @@ class Engine:
                 log(f"lost OpenRGB: {exc!r}")
                 demo = DemoBackend()
                 self._use(demo, demo.connect())
-            self.detail = exc.__class__.__name__
             return False
         if devices:
             self._use(backend, devices)
@@ -416,12 +458,12 @@ class Engine:
             return True
         # OpenRGB answers but has found nothing (yet): keep the demo preview and ask again later
         backend.close()
-        self.status = NO_DEVICES
+        self.status, self.detail = NO_DEVICES, ""
         return False
 
     def ensure_connected(self, auto_launch: bool = True) -> None:
         """Called every few seconds until the real devices are connected."""
-        if self.demo_only or self.connected:
+        if self.demo_only or self.connected or self.status == DOWNLOADING:
             return
         if self.connect():
             return
@@ -466,6 +508,26 @@ class Engine:
         except Exception as exc:
             log(f"could not start OpenRGB: {exc!r}")
             self.status, self.detail, self.launched_at = NO_SERVER, exc.__class__.__name__, None
+
+    def install_openrgb(self) -> None:
+        """The "install OpenRGB for me" button: download the official build, then start it."""
+        if self.demo_only or self.status == DOWNLOADING:
+            return
+        self.status, self.detail, self.progress = DOWNLOADING, "", 0
+
+        def progress(pct: int) -> None:
+            self.progress = pct
+
+        try:
+            path = self.downloader(progress)
+        except Exception as exc:
+            log(f"download failed: {exc!r}")
+            self.status, self.detail = NOT_INSTALLED, "download_failed"
+            return
+        self.openrgb_path = str(path)
+        self._save()
+        self.auto_launched = True
+        self.start_openrgb()
 
     def watch(self) -> None:
         """Background loop: keeps trying until connected, and notices if OpenRGB goes away."""
@@ -518,6 +580,7 @@ class Engine:
                 "backend": self.backend.name,
                 "status": self.status,
                 "detail": self.detail,
+                "progress": self.progress,
                 "openrgb_path": self.openrgb_path,
                 "settings": self.settings,
                 "devices": [d.info() for d in self.devices],
@@ -622,6 +685,9 @@ def make_handler(engine: Engine, port: int):
                     engine.set_enabled(int(data["id"]), bool(data["enabled"]))
                 elif self.path == "/api/connect":
                     engine.ensure_connected(auto_launch=False)
+                elif self.path == "/api/install-openrgb":
+                    threading.Thread(target=engine.install_openrgb, daemon=True).start()
+                    time.sleep(0.3)
                 elif self.path == "/api/start-openrgb":
                     threading.Thread(target=engine.start_openrgb, kwargs={"restart": bool(data.get("restart"))},
                                      daemon=True).start()

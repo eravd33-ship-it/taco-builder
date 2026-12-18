@@ -243,3 +243,45 @@ def test_http_refuses_foreign_host_and_non_json(server):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req)
     assert e.value.code == 415
+
+
+def test_install_button_downloads_then_starts(no_server, tmp_path):
+    exe = tmp_path / "OpenRGB.exe"
+    pc = FakePC()
+    seen = []
+
+    def downloader(progress):
+        progress(50)
+        seen.append(engine.status)
+        pc.path = exe
+        return exe
+
+    engine = rs.Engine(demo=False, host="127.0.0.1", port=1, finder=lambda saved: pc.path,
+                       launcher=pc.launches.append, is_running=lambda: False, stopper=pc.stop, downloader=downloader)
+    engine.ensure_connected()
+    assert engine.status == rs.NOT_INSTALLED
+    engine.install_openrgb()
+    assert seen == [rs.DOWNLOADING] and engine.progress == 50
+    assert pc.launches == [exe] and engine.status == rs.STARTING
+
+
+def test_failed_download_says_so(no_server):
+    def downloader(progress):
+        raise OSError("no internet")
+
+    engine = rs.Engine(demo=False, host="127.0.0.1", port=1, finder=lambda saved: None,
+                       launcher=lambda p: None, is_running=lambda: False, stopper=lambda: None, downloader=downloader)
+    engine.install_openrgb()
+    assert engine.status == rs.NOT_INSTALLED and engine.detail == "download_failed"
+
+
+def test_download_failure_message_survives_the_retry_loop(no_server):
+    def downloader(progress):
+        raise OSError("no internet")
+
+    engine = rs.Engine(demo=False, host="127.0.0.1", port=1, finder=lambda saved: None,
+                       launcher=lambda p: None, is_running=lambda: False, stopper=lambda: None, downloader=downloader)
+    engine.install_openrgb()
+    engine.ensure_connected()
+    engine.ensure_connected()
+    assert engine.status == rs.NOT_INSTALLED and engine.detail == "download_failed"

@@ -79,6 +79,26 @@ jobs:
           taskkill //IM RGB-Studio.exe //F || true
           [ "$ok" = 1 ] || { echo "the app did not connect to OpenRGB"; exit 1; }
 
+      - name: "Real test: the 'install OpenRGB for me' button downloads, starts and connects"
+        run: |
+          rm -f "$USERPROFILE"/Downloads/OpenRGB*.zip
+          rm -rf "$LOCALAPPDATA/RGBStudio" "$APPDATA/RGBStudio"
+          dist/RGB-Studio.exe --no-browser --port 6793 &
+          sleep 5
+          curl -sf http://127.0.0.1:6793/api/state | python -c "import json,sys; s=json.load(sys.stdin)['status']; print('before:', s); assert s == 'not_installed', s"
+          curl -sf -X POST -H "Content-Type: application/json" -d '{}' http://127.0.0.1:6793/api/install-openrgb > /dev/null
+          for i in $(seq 1 60); do
+            state=$(curl -sf http://127.0.0.1:6793/api/state || true)
+            status=$(echo "$state" | python -c "import json,sys; s=json.load(sys.stdin); print(s['status'], s['progress'])" 2>/dev/null || echo none)
+            echo "$i: $status"
+            case "$status" in no_devices*|connected*) ok=1; break;; esac
+            sleep 3
+          done
+          echo "---- app log"; cat "$APPDATA/RGBStudio/rgb-studio.log" || true
+          taskkill //IM OpenRGB.exe //F || true
+          taskkill //IM RGB-Studio.exe //F || true
+          [ "$ok" = 1 ] || { echo "the install button did not end connected"; exit 1; }
+
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
