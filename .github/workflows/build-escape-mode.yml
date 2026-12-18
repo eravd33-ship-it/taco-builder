@@ -10,6 +10,11 @@ name: Build Escape Mode (Android)
 # APK is only uploaded as a run artifact.
 on:
   workflow_dispatch:
+    inputs:
+      publish_without_key:
+        description: "Publish a temporary pre-release signed with a one-off key (cannot self-update)"
+        type: boolean
+        default: false
   push:
     paths:
       - "escape-mode/**"
@@ -76,4 +81,18 @@ jobs:
             --title "מצב בריחה $ESCAPE_VERSION_NAME" \
             --notes "$(git log -1 --pretty=%s)" \
             --target "$GITHUB_SHA" \
+            --latest=false
+
+      # A one-off download when the key secret is not set yet. Marked as a pre-release,
+      # so the app's updater ignores it; a version installed from it cannot self-update.
+      - name: Publish a temporary pre-release (no stable key)
+        if: env.HAS_KEY != 'true' && inputs.publish_without_key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "escape-mode-v$ESCAPE_VERSION_CODE" escape-mode.apk \
+            --title "מצב בריחה $ESCAPE_VERSION_NAME (גרסה זמנית)" \
+            --notes "גרסה זמנית להורדה ישירה. היא לא מתעדכנת לבד; אחרי שמפתח החתימה יתווסף, מוחקים אותה ומתקינים את הגרסה הרגילה." \
+            --target "$GITHUB_SHA" \
+            --prerelease \
             --latest=false
