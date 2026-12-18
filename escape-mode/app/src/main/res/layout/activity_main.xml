@@ -81,19 +81,43 @@
             android:id="@+id/soundRecord"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="🎙 הקלט הודעה משלך" />
+            android:text="🎙 הקלט קול חדש (שלך או של חבר)" />
 
         <Button
             android:id="@+id/soundPick"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="📁 בחר קובץ שמע מהטלפון" />
+            android:text="📁 הוסף קובץ שמע מהטלפון" />
 
         <Button
             android:id="@+id/soundPlay"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="▶ השמע את הצליל" />
+            android:text="▶ השמע את הצליל הנוכחי" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="🗣 הקולות שלי"
+            android:textColor="@color/zombie_green"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:id="@+id/voices"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="טיפ: חבר שלח לך הודעה קולית בוואטסאפ? לחיצה ארוכה על ההודעה ← שיתוף ← מצב בריחה, והקול שלו נכנס לרשימה."
+            android:textColor="#99E8F5DC"
+            android:textSize="13sp" />
 
         <TextView
             android:layout_width="match_parent"

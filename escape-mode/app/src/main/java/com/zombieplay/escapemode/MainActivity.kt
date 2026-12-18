@@ -32,6 +32,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var toggle: Button
     private lateinit var placesBox: LinearLayout
     private lateinit var soundLabel: TextView
+    private lateinit var voicesBox: LinearLayout
+    /** Whose voice is being recorded (kept while the microphone permission is asked). */
+    private var pendingRecordName: String? = null
     private var recorder: MediaRecorder? = null
     private val io = Executors.newSingleThreadExecutor()
     /** A downloaded update waiting for the "install unknown apps" permission. */
@@ -61,7 +64,7 @@ class MainActivity : ComponentActivity() {
 
     private val pickSoundLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) savePickedSound(uri)
+            if (uri != null) importVoice(uri)
         }
 
     private val backgroundLauncher =
@@ -87,10 +90,8 @@ class MainActivity : ComponentActivity() {
 
         soundLabel = findViewById(R.id.soundLabel)
         findViewById<Button>(R.id.soundChoose).setOnClickListener { chooseSound() }
-        findViewById<Button>(R.id.soundRecord).setOnClickListener {
-            if (granted(Manifest.permission.RECORD_AUDIO)) startRecording()
-            else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        voicesBox = findViewById(R.id.voices)
+        findViewById<Button>(R.id.soundRecord).setOnClickListener { recordNewVoice() }
         findViewById<Button>(R.id.soundPick).setOnClickListener {
             pickSoundLauncher.launch(arrayOf("audio/*"))
         }
@@ -99,7 +100,15 @@ class MainActivity : ComponentActivity() {
         findViewById<TextView>(R.id.version).text = "גרסה " + Updater.currentName(this)
         findViewById<Button>(R.id.checkUpdate).setOnClickListener { checkForUpdate(manual = true) }
         UpdateWorker.schedule(this)
-        if (savedInstanceState == null) checkForUpdate(manual = false)
+        if (savedInstanceState == null) {
+            checkForUpdate(manual = false)
+            handleShare(intent) // opened by "share" from WhatsApp etc.
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
     }
 
     override fun onStop() {
@@ -281,18 +290,19 @@ class MainActivity : ComponentActivity() {
         refresh()
     }
 
-    // ---- Sound ----
+    // ---- Sound and voices ----
 
     private fun chooseSound() {
-        val options = mutableListOf(SoundMode.SIREN)
-        if (SoundSettings.recordingFile(this).exists()) options += SoundMode.RECORDING
-        if (SoundSettings.pickedFile(this).exists()) options += SoundMode.FILE
-        options += SoundMode.NONE
-        val current = options.indexOf(SoundSettings.mode(this))
+        val voices = VoiceLibrary.list(this)
+        val options = mutableListOf<SoundChoice>(SoundChoice.Siren)
+        if (voices.size >= 2) options += SoundChoice.Random
+        voices.forEach { options += SoundChoice.One(it.id) }
+        options += SoundChoice.None
+        val current = options.indexOf(SoundSettings.get(this))
         AlertDialog.Builder(this)
-            .setTitle("איזה צליל להשמיע?")
+            .setTitle("מה להשמיע בהתראה?")
             .setSingleChoiceItems(options.map { SoundSettings.label(this, it) }.toTypedArray(), current) { d, which ->
-                SoundSettings.setMode(this, options[which])
+                SoundSettings.set(this, options[which])
                 SoundPlayer.play(this)
                 refresh()
                 d.dismiss()
@@ -301,7 +311,44 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
+    /** Asks for a name, e.g. whose voice it is. */
+    private fun askVoiceName(title: String, default: String, onName: (String) -> Unit) {
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val input = EditText(this).apply {
+            hint = "למשל: אמא, יוסי, הבוס"
+            setText(default)
+            setSelection(text.length)
+        }
+        val box = LinearLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton(R.string.ok) { _, _ -> onName(input.text.toString().trim().ifEmpty { default.ifEmpty { "קול" } }) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** A new voice becomes the alert sound, unless "random" is on (then it simply joins the mix). */
+    private fun onVoiceAdded(voice: Voice) {
+        if (SoundSettings.get(this) != SoundChoice.Random) SoundSettings.set(this, SoundChoice.One(voice.id))
+        refresh()
+        toast("נוסף הקול של ${voice.name} 🗣")
+        SoundPlayer.playVoice(this, voice)
+    }
+
+    private fun recordNewVoice() {
+        askVoiceName("🎙 של מי הקול?", "") { name ->
+            pendingRecordName = name
+            if (granted(Manifest.permission.RECORD_AUDIO)) startRecording()
+            else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
     private fun startRecording() {
+        val name = pendingRecordName ?: return
         SoundPlayer.stop()
         val temp = File(cacheDir, "recording_tmp.m4a")
         val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this)
@@ -324,23 +371,24 @@ class MainActivity : ComponentActivity() {
         recorder = rec
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("🎙 מקליט…")
+            .setTitle("🎙 מקליט את $name…")
             .setMessage("דברו עכשיו. עד ${SoundPlayer.MAX_MS / 1000} שניות.\nלמשל: \"זומבי! לברוח מפה!\"")
             .setCancelable(false)
-            .setPositiveButton("⏹ עצור ושמור") { _, _ -> finishRecording(temp) }
+            .setPositiveButton("⏹ עצור ושמור") { _, _ -> finishRecording(temp, name) }
             .setNegativeButton(R.string.cancel) { _, _ -> cancelRecording() }
             .show()
         rec.setOnInfoListener { _, what, _ ->
             if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
                 dialog.dismiss()
-                finishRecording(temp)
+                finishRecording(temp, name)
             }
         }
     }
 
-    private fun finishRecording(temp: File) {
+    private fun finishRecording(temp: File, name: String) {
         val rec = recorder ?: return
         recorder = null
+        pendingRecordName = null
         val ok = try {
             rec.stop()
             true
@@ -354,12 +402,9 @@ class MainActivity : ComponentActivity() {
             toast("ההקלטה קצרה מדי, נסו שוב")
             return
         }
-        temp.copyTo(SoundSettings.recordingFile(this), overwrite = true)
+        val voice = runCatching { VoiceLibrary.add(this, name, temp.inputStream()) }.getOrNull()
         temp.delete()
-        SoundSettings.setMode(this, SoundMode.RECORDING)
-        refresh()
-        toast("ההקלטה נשמרה ותושמע בכל התראה")
-        SoundPlayer.play(this)
+        if (voice == null) toast("לא הצלחתי לשמור את ההקלטה") else onVoiceAdded(voice)
     }
 
     private fun cancelRecording() {
@@ -370,38 +415,90 @@ class MainActivity : ComponentActivity() {
         File(cacheDir, "recording_tmp.m4a").delete()
     }
 
-    /** Copies the chosen audio file into the app, so it keeps working even if the original is moved. */
-    private fun savePickedSound(uri: Uri) {
-        val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "קובץ שמע"
-        val temp = File(cacheDir, "picked_tmp")
-        try {
-            val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("no stream")
-            input.use { inp ->
-                temp.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val n = inp.read(buf)
-                        if (n < 0) break
-                        total += n
-                        if (total > 30L * 1024 * 1024) throw IllegalStateException("too big")
-                        out.write(buf, 0, n)
+    /** An audio file from the phone, or a voice message shared from WhatsApp and the like. */
+    private fun importVoice(uri: Uri) {
+        val displayName = runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
+        // WhatsApp voice messages are called like PTT-20261218-WA0003.opus: no useful name there.
+        val default = displayName?.substringBeforeLast('.')
+            ?.takeUnless { it.startsWith("PTT-") || it.startsWith("AUD-") || it.isBlank() } ?: ""
+        askVoiceName("🗣 של מי הקול?", default) { name ->
+            io.execute {
+                val result = runCatching {
+                    val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("no stream")
+                    VoiceLibrary.add(this, name, input)
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    result.onSuccess { onVoiceAdded(it) }.onFailure {
+                        toast(if (it is VoiceLibrary.TooBigException) "הקובץ גדול מדי (עד 30MB)" else "לא הצלחתי לקרוא את הקובץ")
                     }
                 }
             }
-            temp.copyTo(SoundSettings.pickedFile(this), overwrite = true)
-        } catch (e: Exception) {
-            toast(if (e.message == "too big") "הקובץ גדול מדי (עד 30MB)" else "לא הצלחתי לקרוא את הקובץ")
-            return
-        } finally {
-            temp.delete()
         }
-        SoundSettings.setPickedName(this, name)
-        SoundSettings.setMode(this, SoundMode.FILE)
-        refresh()
-        toast("נבחר: $name (מושמעות עד ${SoundPlayer.MAX_MS / 1000} השניות הראשונות)")
-        SoundPlayer.play(this)
+    }
+
+    private fun handleShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        if (uri == null) toast("לא מצאתי קובץ שמע במה ששותף") else importVoice(uri)
+    }
+
+    private fun confirmDeleteVoice(voice: Voice) {
+        AlertDialog.Builder(this)
+            .setMessage("למחוק את הקול של \"${voice.name}\"?")
+            .setPositiveButton(R.string.delete) { _, _ ->
+                SoundPlayer.stop()
+                VoiceLibrary.remove(this, voice.id)
+                refresh()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun renderVoices() {
+        voicesBox.removeAllViews()
+        val voices = VoiceLibrary.list(this)
+        if (voices.isEmpty()) {
+            voicesBox.addView(TextView(this).apply {
+                text = "עדיין אין קולות. הקליטו חברים או משפחה, או שתפו לכאן הודעה קולית מוואטסאפ."
+                setTextColor(ContextCompat.getColor(context, R.color.zombie_text))
+            })
+            return
+        }
+        val pad = (12 * resources.displayMetrics.density).toInt()
+        voices.forEach { voice ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.card)
+                setPadding(pad, pad / 2, pad / 2, pad / 2)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = pad / 2 }
+            }
+            row.addView(TextView(this).apply {
+                text = "🗣 ${voice.name}"
+                setTextColor(ContextCompat.getColor(context, R.color.zombie_text))
+                textSize = 15f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(Button(this).apply {
+                text = "▶"
+                setOnClickListener { SoundPlayer.playVoice(this@MainActivity, voice) }
+            })
+            row.addView(Button(this).apply {
+                text = "🗑"
+                setOnClickListener { confirmDeleteVoice(voice) }
+            })
+            voicesBox.addView(row)
+        }
     }
 
     // ---- Updates ----
@@ -476,6 +573,7 @@ class MainActivity : ComponentActivity() {
         }
         toggle.setText(if (enabled) R.string.btn_disable else R.string.btn_enable)
         soundLabel.text = "הצליל הנוכחי: " + SoundSettings.label(this)
+        renderVoices()
         renderPlaces()
     }
 
