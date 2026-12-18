@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">מצב בריחה</string>
+    <string name="alert_title">🧟 מצב בריחה! מייד קפה באזור, להתרחק!</string>
+    <string name="channel_name">התראות בריחה</string>
+    <string name="channel_desc">רטט והתראה כשנכנסים לאזור מסוכן</string>
+    <string name="subtitle">רטט והתראה בכל כניסה לאחד המקומות ברשימה, גם כשהאפליקציה סגורה.</string>
+    <string name="status_on">🟢 מצב בריחה פעיל</string>
+    <string name="status_off">⚪ מצב בריחה כבוי</string>
+    <string name="btn_enable">🧟 הפעל מצב בריחה</string>
+    <string name="btn_disable">כבה מצב בריחה</string>
+    <string name="btn_test">🔔 בדיקה: רטט והתראה עכשיו</string>
+    <string name="places_title">המקומות שלי</string>
+    <string name="btn_add_here">📍 הוסף את המקום שבו אני עכשיו</string>
+    <string name="btn_add_coords">➕ הוסף מקום לפי קואורדינטות</string>
+    <string name="note">שימו לב: כשהאפליקציה ברקע, אנדרואיד יכול לאחר את ההתראה בכמה דקות כדי לחסוך בסוללה. צריך שהמיקום בטלפון יהיה דלוק.</string>
+    <string name="bg_title">צריך הרשאת מיקום \"כל הזמן\"</string>
+    <string name="bg_msg">כדי שההתראה תעבוד גם כשהאפליקציה סגורה, בחרו במסך הבא \"אפשר כל הזמן\" (Allow all the time).</string>
+    <string name="ok">אישור</string>
+    <string name="cancel">ביטול</string>
+    <string name="delete">מחק</string>
+</resources>

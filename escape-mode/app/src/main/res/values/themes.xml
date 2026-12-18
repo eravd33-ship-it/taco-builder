@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="zombie_green">#6BBF3B</color>
+    <color name="zombie_dark">#1B2416</color>
+    <color name="zombie_card">#26331F</color>
+    <color name="zombie_text">#E8F5DC</color>
+
+    <style name="Theme.EscapeMode" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/zombie_green</item>
+        <item name="android:colorAccent">@color/zombie_green</item>
+        <item name="android:windowBackground">@color/zombie_dark</item>
+        <item name="android:statusBarColor">@color/zombie_dark</item>
+        <item name="android:textColorPrimary">@color/zombie_text</item>
+    </style>
+</resources>
