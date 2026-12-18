@@ -66,6 +66,12 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk escape-mode.apk
 
+      - name: Check the APK installs (signature, manifest)
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs escape-mode.apk
+          "$BT/aapt2" dump badging escape-mode.apk | head -20
+
       - uses: actions/upload-artifact@v4
         with:
           name: escape-mode-apk
