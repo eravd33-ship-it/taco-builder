@@ -19,10 +19,13 @@ class GeofenceReceiver : BroadcastReceiver() {
         if (event.geofenceTransition != Geofence.GEOFENCE_TRANSITION_ENTER) return
         if (!PlaceStore.isEnabled(context)) return
 
-        event.triggeringGeofences.orEmpty().forEach { fence ->
-            val place = PlaceStore.find(context, fence.requestId)
-            Alarm.fire(context, place?.name ?: "מקום מסוכן", fence.requestId.hashCode())
+        val names = event.triggeringGeofences.orEmpty().associate { fence ->
+            fence.requestId.hashCode() to (PlaceStore.find(context, fence.requestId)?.name ?: "מקום מסוכן")
         }
+        if (names.isEmpty()) return
+        // goAsync keeps the app alive (up to ~10 s) so the sound can finish playing.
+        val pending = goAsync()
+        Alarm.fire(context, names) { pending.finish() }
     }
 
     companion object {

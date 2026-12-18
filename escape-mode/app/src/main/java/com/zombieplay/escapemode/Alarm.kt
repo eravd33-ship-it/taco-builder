@@ -18,13 +18,16 @@ import androidx.core.content.ContextCompat
 
 /** The vibration and the notification. */
 object Alarm {
-    private const val CHANNEL_ID = "escape_alerts"
+    // v2: the channel no longer has a sound of its own; the app plays the chosen sound itself.
+    private const val CHANNEL_ID = "escape_alerts_v2"
+    private const val OLD_CHANNEL_ID = "escape_alerts"
 
     // Long-short-long "run!" pattern (milliseconds: wait, vibrate, pause, vibrate...)
     private val PATTERN = longArrayOf(0, 700, 200, 700, 200, 1200)
 
     fun ensureChannel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel(OLD_CHANNEL_ID)
         if (nm.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -34,15 +37,21 @@ object Alarm {
             description = ctx.getString(R.string.channel_desc)
             enableVibration(true)
             vibrationPattern = PATTERN
+            setSound(null, null)
         }
         nm.createNotificationChannel(channel)
     }
 
-    fun fire(ctx: Context, placeName: String, notificationId: Int) {
+    /** Vibrates and notifies for each place, then plays the sound once. [onDone] runs when the sound ends. */
+    fun fire(ctx: Context, placeNames: Map<Int, String>, onDone: () -> Unit = {}) {
         ensureChannel(ctx)
         vibrate(ctx)
-        notify(ctx, placeName, notificationId)
+        placeNames.forEach { (id, name) -> notify(ctx, name, id) }
+        SoundPlayer.play(ctx, onDone = onDone)
     }
+
+    fun fire(ctx: Context, placeName: String, notificationId: Int, onDone: () -> Unit = {}) =
+        fire(ctx, mapOf(notificationId to placeName), onDone)
 
     private fun vibrate(ctx: Context) {
         val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

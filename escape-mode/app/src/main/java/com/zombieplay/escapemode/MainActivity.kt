@@ -5,9 +5,11 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.Gravity
 import android.widget.Button
@@ -20,12 +22,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var status: TextView
     private lateinit var toggle: Button
     private lateinit var placesBox: LinearLayout
+    private lateinit var soundLabel: TextView
+    private var recorder: MediaRecorder? = null
 
     /** What to do after the location permission dialog closes. */
     private var afterForeground: (() -> Unit)? = null
@@ -42,6 +47,16 @@ class MainActivity : ComponentActivity() {
             } else {
                 toast("בלי הרשאת מיקום האפליקציה לא יכולה לעבוד")
             }
+        }
+
+    private val micLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+            if (ok) startRecording() else toast("בלי הרשאת מיקרופון אי אפשר להקליט")
+        }
+
+    private val pickSoundLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) savePickedSound(uri)
         }
 
     private val backgroundLauncher =
@@ -64,6 +79,22 @@ class MainActivity : ComponentActivity() {
         }
         findViewById<Button>(R.id.addHere).setOnClickListener { addCurrentLocation() }
         findViewById<Button>(R.id.addCoords).setOnClickListener { showPlaceDialog(null, null) }
+
+        soundLabel = findViewById(R.id.soundLabel)
+        findViewById<Button>(R.id.soundChoose).setOnClickListener { chooseSound() }
+        findViewById<Button>(R.id.soundRecord).setOnClickListener {
+            if (granted(Manifest.permission.RECORD_AUDIO)) startRecording()
+            else micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        findViewById<Button>(R.id.soundPick).setOnClickListener {
+            pickSoundLauncher.launch(arrayOf("audio/*"))
+        }
+        findViewById<Button>(R.id.soundPlay).setOnClickListener { SoundPlayer.play(this) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        cancelRecording()
     }
 
     override fun onResume() {
@@ -233,6 +264,129 @@ class MainActivity : ComponentActivity() {
         refresh()
     }
 
+    // ---- Sound ----
+
+    private fun chooseSound() {
+        val options = mutableListOf(SoundMode.SIREN)
+        if (SoundSettings.recordingFile(this).exists()) options += SoundMode.RECORDING
+        if (SoundSettings.pickedFile(this).exists()) options += SoundMode.FILE
+        options += SoundMode.NONE
+        val current = options.indexOf(SoundSettings.mode(this))
+        AlertDialog.Builder(this)
+            .setTitle("איזה צליל להשמיע?")
+            .setSingleChoiceItems(options.map { SoundSettings.label(this, it) }.toTypedArray(), current) { d, which ->
+                SoundSettings.setMode(this, options[which])
+                SoundPlayer.play(this)
+                refresh()
+                d.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun startRecording() {
+        SoundPlayer.stop()
+        val temp = File(cacheDir, "recording_tmp.m4a")
+        val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this)
+        else @Suppress("DEPRECATION") MediaRecorder()
+        try {
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            rec.setAudioEncodingBitRate(128_000)
+            rec.setAudioSamplingRate(44_100)
+            rec.setMaxDuration(SoundPlayer.MAX_MS.toInt())
+            rec.setOutputFile(temp.absolutePath)
+            rec.prepare()
+            rec.start()
+        } catch (e: Exception) {
+            rec.release()
+            toast("לא הצלחתי להתחיל להקליט")
+            return
+        }
+        recorder = rec
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("🎙 מקליט…")
+            .setMessage("דברו עכשיו. עד ${SoundPlayer.MAX_MS / 1000} שניות.\nלמשל: \"זומבי! לברוח מפה!\"")
+            .setCancelable(false)
+            .setPositiveButton("⏹ עצור ושמור") { _, _ -> finishRecording(temp) }
+            .setNegativeButton(R.string.cancel) { _, _ -> cancelRecording() }
+            .show()
+        rec.setOnInfoListener { _, what, _ ->
+            if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                dialog.dismiss()
+                finishRecording(temp)
+            }
+        }
+    }
+
+    private fun finishRecording(temp: File) {
+        val rec = recorder ?: return
+        recorder = null
+        val ok = try {
+            rec.stop()
+            true
+        } catch (e: RuntimeException) {
+            false // stopped too quickly, nothing was recorded
+        } finally {
+            rec.release()
+        }
+        if (!ok || !temp.exists() || temp.length() == 0L) {
+            temp.delete()
+            toast("ההקלטה קצרה מדי, נסו שוב")
+            return
+        }
+        temp.copyTo(SoundSettings.recordingFile(this), overwrite = true)
+        temp.delete()
+        SoundSettings.setMode(this, SoundMode.RECORDING)
+        refresh()
+        toast("ההקלטה נשמרה ותושמע בכל התראה")
+        SoundPlayer.play(this)
+    }
+
+    private fun cancelRecording() {
+        val rec = recorder ?: return
+        recorder = null
+        runCatching { rec.stop() }
+        rec.release()
+        File(cacheDir, "recording_tmp.m4a").delete()
+    }
+
+    /** Copies the chosen audio file into the app, so it keeps working even if the original is moved. */
+    private fun savePickedSound(uri: Uri) {
+        val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "קובץ שמע"
+        val temp = File(cacheDir, "picked_tmp")
+        try {
+            val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("no stream")
+            input.use { inp ->
+                temp.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > 30L * 1024 * 1024) throw IllegalStateException("too big")
+                        out.write(buf, 0, n)
+                    }
+                }
+            }
+            temp.copyTo(SoundSettings.pickedFile(this), overwrite = true)
+        } catch (e: Exception) {
+            toast(if (e.message == "too big") "הקובץ גדול מדי (עד 30MB)" else "לא הצלחתי לקרוא את הקובץ")
+            return
+        } finally {
+            temp.delete()
+        }
+        SoundSettings.setPickedName(this, name)
+        SoundSettings.setMode(this, SoundMode.FILE)
+        refresh()
+        toast("נבחר: $name (מושמעות עד ${SoundPlayer.MAX_MS / 1000} השניות הראשונות)")
+        SoundPlayer.play(this)
+    }
+
     // ---- Screen ----
 
     private fun refresh() {
@@ -244,6 +398,7 @@ class MainActivity : ComponentActivity() {
             else -> getString(R.string.status_off)
         }
         toggle.setText(if (enabled) R.string.btn_disable else R.string.btn_enable)
+        soundLabel.text = "הצליל הנוכחי: " + SoundSettings.label(this)
         renderPlaces()
     }
 
