@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.widget.Button
@@ -23,6 +24,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
 
@@ -31,6 +33,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var placesBox: LinearLayout
     private lateinit var soundLabel: TextView
     private var recorder: MediaRecorder? = null
+    private val io = Executors.newSingleThreadExecutor()
+    /** A downloaded update waiting for the "install unknown apps" permission. */
+    private var pendingInstall: File? = null
 
     /** What to do after the location permission dialog closes. */
     private var afterForeground: (() -> Unit)? = null
@@ -90,6 +95,11 @@ class MainActivity : ComponentActivity() {
             pickSoundLauncher.launch(arrayOf("audio/*"))
         }
         findViewById<Button>(R.id.soundPlay).setOnClickListener { SoundPlayer.play(this) }
+
+        findViewById<TextView>(R.id.version).text = "גרסה " + Updater.currentName(this)
+        findViewById<Button>(R.id.checkUpdate).setOnClickListener { checkForUpdate(manual = true) }
+        UpdateWorker.schedule(this)
+        if (savedInstanceState == null) checkForUpdate(manual = false)
     }
 
     override fun onStop() {
@@ -99,6 +109,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Back from the "install unknown apps" settings screen
+        pendingInstall?.let { apk ->
+            if (canInstall()) {
+                pendingInstall = null
+                startActivity(Updater.installIntent(this, apk))
+            }
+        }
         // Geofences can be dropped by the system (location turned off, Play services update),
         // so every time the app is opened they are registered again.
         if (PlaceStore.isEnabled(this) && GeofenceManager.hasAllPermissions(this)) {
@@ -385,6 +402,66 @@ class MainActivity : ComponentActivity() {
         refresh()
         toast("נבחר: $name (מושמעות עד ${SoundPlayer.MAX_MS / 1000} השניות הראשונות)")
         SoundPlayer.play(this)
+    }
+
+    // ---- Updates ----
+
+    private fun checkForUpdate(manual: Boolean) {
+        if (manual) toast("בודק עדכונים…")
+        io.execute {
+            val release = runCatching { Updater.newerThanInstalled(this) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val r = release.getOrNull()
+                when {
+                    r != null -> offerUpdate(r)
+                    release.isFailure && manual -> toast("לא הצלחתי לבדוק. יש אינטרנט?")
+                    manual -> toast("יש לך את הגרסה האחרונה ✅")
+                }
+            }
+        }
+    }
+
+    private fun offerUpdate(release: Updater.Release) {
+        AlertDialog.Builder(this)
+            .setTitle("🆕 יש עדכון: ${release.name}")
+            .setMessage(release.notes.ifBlank { "גרסה חדשה של מצב בריחה מוכנה." })
+            .setPositiveButton("עדכן עכשיו") { _, _ -> downloadAndInstall(release) }
+            .setNegativeButton("אחר כך", null)
+            .show()
+    }
+
+    private fun downloadAndInstall(release: Updater.Release) {
+        toast("מוריד את העדכון…")
+        io.execute {
+            val apk = runCatching { Updater.download(this, release) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                apk.onSuccess { install(it) }.onFailure { toast("ההורדה נכשלה, נסו שוב") }
+            }
+        }
+    }
+
+    private fun canInstall() =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+
+    private fun install(apk: File) {
+        if (canInstall()) {
+            startActivity(Updater.installIntent(this, apk))
+            return
+        }
+        // One time only: Android asks to allow this app to install its own updates.
+        pendingInstall = apk
+        AlertDialog.Builder(this)
+            .setTitle("אישור חד-פעמי")
+            .setMessage("כדי שמצב בריחה יוכל להתקין את העדכונים של עצמו, הפעילו במסך הבא \"אפשר ממקור זה\" וחזרו לאפליקציה.")
+            .setPositiveButton(R.string.ok) { _, _ ->
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                )
+            }
+            .setNegativeButton(R.string.cancel) { _, _ -> pendingInstall = null }
+            .show()
     }
 
     // ---- Screen ----

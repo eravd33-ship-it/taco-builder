@@ -1,7 +1,13 @@
 name: Build Escape Mode (Android)
 
-# Builds the "מצב בריחה" Android app. Download the APK from the run's page:
-# Actions -> this workflow -> a run -> Artifacts -> escape-mode-apk
+# Builds the "מצב בריחה" Android app and, on every push, publishes it as a
+# GitHub release (tag escape-mode-v<versionCode>). The app checks these releases
+# and updates itself. Releases are marked "not latest", so the site's
+# Creator Desk download button is not affected.
+#
+# Publishing needs the repository secret ESCAPE_MODE_KEYSTORE (base64 of the
+# signing key), so every version is signed with the same key. Without it the
+# APK is only uploaded as a run artifact.
 on:
   workflow_dispatch:
   push:
@@ -19,6 +25,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the release
+    env:
+      HAS_KEY: ${{ secrets.ESCAPE_MODE_KEYSTORE != '' }}
     defaults:
       run:
         working-directory: escape-mode
@@ -32,13 +42,38 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Version number
+        run: |
+          echo "ESCAPE_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "ESCAPE_VERSION_NAME=1.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
+      - name: Signing key
+        if: env.HAS_KEY == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.ESCAPE_MODE_KEYSTORE }}
+        run: |
+          echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/escape-mode.p12"
+          echo "ESCAPE_KEYSTORE_FILE=$RUNNER_TEMP/escape-mode.p12" >> "$GITHUB_ENV"
+
       - name: Build the APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk escape-mode.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: escape-mode-apk
-          path: escape-mode/app/build/outputs/apk/debug/app-debug.apk
+          path: escape-mode/escape-mode.apk
           if-no-files-found: error
+
+      - name: Publish the release (the app updates itself from it)
+        if: env.HAS_KEY == 'true' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "escape-mode-v$ESCAPE_VERSION_CODE" escape-mode.apk \
+            --title "מצב בריחה $ESCAPE_VERSION_NAME" \
+            --notes "$(git log -1 --pretty=%s)" \
+            --target "$GITHUB_SHA" \
+            --latest=false
