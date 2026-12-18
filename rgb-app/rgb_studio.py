@@ -377,6 +377,13 @@ def main(argv=None) -> None:
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args(argv)
 
+    # Windows consoles often can't print Hebrew in their default code page
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
     engine = Engine(args.demo, args.openrgb_host, args.openrgb_port)
     threading.Thread(target=engine.run, daemon=True).start()
 
