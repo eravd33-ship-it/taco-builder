@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RGB Studio</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #141821; --line: #232a37; --text: #e8ecf4; --muted: #8b95a8;
+    --accent: #00e5ff; --ok: #3ddc84; --warn: #ffb020;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 16px 24px;
+    border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: .3px; }
+  header h1 span { color: var(--accent); transition: color .3s; }
+  .pill {
+    margin-inline-start: auto; padding: 4px 12px; border-radius: 99px; font-size: 13px;
+    background: #1c2230; border: 1px solid var(--line); display: flex; align-items: center; gap: 8px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+  .pill.live .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  main { display: grid; grid-template-columns: 1fr 360px; gap: 20px; padding: 20px 24px; max-width: 1280px; margin: 0 auto; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+
+  .banner {
+    grid-column: 1 / -1; background: #2a2210; border: 1px solid #5a4614; color: #ffd27a;
+    padding: 10px 14px; border-radius: 10px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  }
+  .banner[hidden] { display: none; }
+  .banner b { color: #fff0c8; }
+
+  /* ---------- the desk preview ---------- */
+  .stage {
+    position: relative; background: radial-gradient(ellipse at 50% 120%, #1a2030 0%, #0d1016 70%);
+    border: 1px solid var(--line); border-radius: 16px; min-height: 460px; overflow: hidden; padding: 24px;
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .strip { display: flex; gap: 4px; justify-content: center; margin: 0 auto 28px; width: 92%; }
+  .strip i { flex: 1; height: 8px; border-radius: 4px; background: #222; transition: background .08s; }
+  .desk { display: flex; align-items: flex-end; justify-content: center; gap: 36px; flex-wrap: wrap; }
+  .group { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .group label { font-size: 12px; color: var(--muted); }
+  .group.none { opacity: .25; }
+
+  .case {
+    width: 170px; height: 300px; border-radius: 12px; background: linear-gradient(160deg, #1b2130, #10141c);
+    border: 2px solid #2b3345; position: relative; padding: 16px 14px;
+    display: flex; flex-direction: column; align-items: center; gap: 10px;
+  }
+  .case .glass { position: absolute; inset: 8px; border-radius: 8px; background: linear-gradient(120deg, rgba(255,255,255,.06), transparent 40%); pointer-events: none; }
+  .fan { width: 70px; height: 70px; border-radius: 50%; border: 6px solid #222; background: radial-gradient(circle, #0c0f15 30%, #151a24 31%, #0c0f15 60%); transition: border-color .08s, box-shadow .08s; }
+  .ram { display: flex; gap: 8px; }
+  .ram i { width: 10px; height: 46px; border-radius: 3px; background: #222; transition: background .08s, box-shadow .08s; }
+  .edge { position: absolute; bottom: 0; left: 10px; right: 10px; height: 4px; border-radius: 2px; background: #222; }
+
+  .keyboard {
+    display: grid; grid-template-columns: repeat(15, 22px); gap: 4px; padding: 12px;
+    background: #12161f; border: 2px solid #2b3345; border-radius: 10px;
+  }
+  .keyboard i { height: 22px; border-radius: 4px; background: #1a1f2b; transition: background .08s, box-shadow .08s; }
+  .keyboard i.space { grid-column: span 7; }
+
+  .mouse {
+    width: 70px; height: 110px; border-radius: 35px 35px 32px 32px; background: #12161f; border: 2px solid #2b3345;
+    position: relative; overflow: hidden;
+  }
+  .mouse .wheel { position: absolute; top: 14px; left: 50%; width: 8px; height: 18px; margin-left: -4px; border-radius: 4px; background: #222; }
+  .mouse .logo { position: absolute; top: 56px; left: 50%; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #222; }
+  .mouse .base { position: absolute; bottom: 0; left: 0; right: 0; height: 8px; background: #222; }
+
+  /* ---------- controls ---------- */
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 20px; }
+  .panel h2 { font-size: 14px; color: var(--muted); font-weight: 600; margin: 0 0 10px; }
+  .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .swatches button, .custom {
+    aspect-ratio: 1; border-radius: 10px; border: 2px solid transparent; cursor: pointer; padding: 0;
+  }
+  .swatches button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--bg) inset; }
+  .custom { position: relative; overflow: hidden; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+  .custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .effects { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .effects button {
+    background: #1b2130; color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 6px; cursor: pointer; font: inherit; font-size: 14px;
+  }
+  .effects button.on { border-color: var(--accent); background: #10262c; }
+  .slider { display: grid; grid-template-columns: 70px 1fr 36px; gap: 10px; align-items: center; }
+  .slider input { width: 100%; accent-color: var(--accent); }
+  .slider output { color: var(--muted); font-variant-numeric: tabular-nums; text-align: center; }
+  .devices { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+  .devices label { display: flex; gap: 10px; align-items: center; background: #1b2130; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+  .devices small { color: var(--muted); margin-inline-start: auto; }
+  .row { display: flex; gap: 8px; }
+  .btn { flex: 1; background: #1b2130; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; font: inherit; }
+  .btn:hover { border-color: var(--muted); }
+  .help { font-size: 13px; color: var(--muted); }
+  .help ol { margin: 6px 0 0; padding-inline-start: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>סטודיו <span id="brand">RGB</span></h1>
+  <div class="pill" id="pill"><span class="dot"></span><span id="status">מתחבר…</span></div>
+</header>
+
+<main>
+  <div class="banner" id="banner" hidden>
+    <span id="bannerText"></span>
+    <button class="btn" style="flex:0 0 auto" id="retry2">התחבר מחדש</button>
+  </div>
+
+  <section class="stage" aria-label="תצוגה מקדימה">
+    <div class="strip" id="v-led"></div>
+    <div class="desk">
+      <div class="group" id="g-pc">
+        <div class="case">
+          <div class="glass"></div>
+          <div class="fan"></div><div class="fan"></div>
+          <div class="ram"><i></i><i></i><i></i><i></i></div>
+          <div class="fan"></div>
+          <div class="edge"></div>
+        </div>
+        <label>מחשב</label>
+      </div>
+      <div class="group" id="g-keyboard">
+        <div class="keyboard" id="v-keyboard"></div>
+        <label>מקלדת</label>
+      </div>
+      <div class="group" id="g-mouse">
+        <div class="mouse"><div class="wheel"></div><div class="logo"></div><div class="base"></div></div>
+        <label>עכבר</label>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div>
+      <h2>צבע</h2>
+      <div class="swatches" id="swatches">
+        <label class="custom" title="צבע אחר"><input type="color" id="picker" aria-label="בחר צבע אחר"></label>
+      </div>
+    </div>
+    <div>
+      <h2>אפקט</h2>
+      <div class="effects" id="effects"></div>
+    </div>
+    <div>
+      <div class="slider"><span>בהירות</span><input type="range" id="brightness" min="0" max="100"><output id="bOut"></output></div>
+      <div class="slider"><span>מהירות</span><input type="range" id="speed" min="1" max="10"><output id="sOut"></output></div>
+    </div>
+    <div>
+      <h2>ציוד</h2>
+      <div class="devices" id="devices"></div>
+    </div>
+    <div class="row">
+      <button class="btn" id="retry">התחבר מחדש</button>
+      <button class="btn" id="offBtn">כבה הכל</button>
+    </div>
+    <div class="help" id="help" hidden>
+      <b>איך מחברים את הציוד האמיתי:</b>
+      <ol>
+        <li>התקן והפעל את OpenRGB (חינם, openrgb.org).</li>
+        <li>בלשונית <b>SDK Server</b> לחץ <b>Start Server</b>.</li>
+        <li>חזור לכאן ולחץ <b>התחבר מחדש</b>.</li>
+      </ol>
+    </div>
+  </aside>
+</main>
+
+<script>
+const COLORS = ['#ff1744','#ff6d00','#ffd600','#00e676','#00e5ff','#2979ff','#7c4dff','#d500f9','#ff4081'];
+const EFFECTS = [['static','צבע קבוע'],['breathing','נשימה'],['rainbow','קשת'],['wave','גל צבעים'],['strobe','הבהוב'],['off','כבוי']];
+const KIND_LABEL = { pc: 'מחשב', keyboard: 'מקלדת', mouse: 'עכבר', led: 'לד', other: 'אחר' };
+let state = null;
+let lastColor = null;
+
+const $ = (id) => document.getElementById(id);
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+  return res.json();
+}
+
+// ----- build static parts of the preview
+for (let i = 0; i < 40; i++) $('v-led').appendChild(document.createElement('i'));
+for (let i = 0; i < 52; i++) $('v-keyboard').appendChild(document.createElement('i'));
+const space = document.createElement('i'); space.className = 'space'; $('v-keyboard').appendChild(space);
+for (let i = 0; i < 8; i++) $('v-keyboard').appendChild(document.createElement('i'));
+
+const VIS = {
+  led: [...$('v-led').children],
+  keyboard: [...$('v-keyboard').children],
+  mouse: [...document.querySelectorAll('.mouse > div')],
+  pc: [...document.querySelectorAll('.case .fan, .case .ram i, .case .edge')],
+};
+
+// ----- controls
+COLORS.forEach((c) => {
+  const b = document.createElement('button');
+  b.style.background = c; b.dataset.color = c; b.title = c; b.setAttribute('aria-label', 'צבע ' + c);
+  b.onclick = () => change({ color: c, effect: ['rainbow','wave','off'].includes(state.settings.effect) ? 'static' : state.settings.effect });
+  $('swatches').insertBefore(b, $('swatches').lastElementChild);
+});
+$('picker').oninput = (e) => change({ color: e.target.value, effect: ['rainbow','wave','off'].includes(state.settings.effect) ? 'static' : state.settings.effect });
+EFFECTS.forEach(([id, label]) => {
+  const b = document.createElement('button');
+  b.textContent = label; b.dataset.effect = id; b.onclick = () => change({ effect: id });
+  $('effects').appendChild(b);
+});
+$('brightness').oninput = (e) => { $('bOut').textContent = e.target.value; change({ brightness: +e.target.value }); };
+$('speed').oninput = (e) => { $('sOut').textContent = e.target.value; change({ speed: +e.target.value }); };
+$('offBtn').onclick = () => change({ effect: 'off' });
+$('retry').onclick = $('retry2').onclick = async () => { $('status').textContent = 'מתחבר…'; render(await api('/api/connect', {})); };
+
+let pending = null, timer = null;
+function change(patch) {
+  pending = Object.assign(pending || {}, patch);
+  Object.assign(state.settings, patch); renderControls();
+  if (!timer) timer = setTimeout(async () => {
+    const body = pending; pending = null; timer = null;
+    try { render(await api('/api/settings', body)); } catch (e) { alert(e.message); }
+  }, 60);
+}
+
+function render(s) {
+  state = s;
+  const live = s.backend === 'openrgb';
+  $('pill').classList.toggle('live', live);
+  $('status').textContent = live ? `מחובר ל-OpenRGB · ${s.devices.length} מכשירים` : 'מצב הדגמה';
+  $('banner').hidden = !s.error;
+  $('bannerText').textContent = s.error;
+  $('help').hidden = live;
+
+  const list = $('devices'); list.innerHTML = '';
+  s.devices.forEach((d) => {
+    const l = document.createElement('label');
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = d.enabled;
+    cb.onchange = async () => render(await api('/api/device', { id: d.id, enabled: cb.checked }));
+    const name = document.createElement('span'); name.textContent = d.name;
+    const kind = document.createElement('small'); kind.textContent = KIND_LABEL[d.kind] || d.kind;
+    l.append(cb, name, kind); list.appendChild(l);
+  });
+  for (const k of ['pc', 'keyboard', 'mouse']) {
+    $('g-' + k).classList.toggle('none', !s.devices.some((d) => d.kind === k));
+  }
+  $('v-led').style.opacity = s.devices.some((d) => d.kind === 'led') ? 1 : .25;
+  renderControls();
+}
+
+function renderControls() {
+  const st = state.settings;
+  document.querySelectorAll('#swatches button').forEach((b) => b.classList.toggle('on', b.dataset.color === st.color));
+  document.querySelectorAll('#effects button').forEach((b) => b.classList.toggle('on', b.dataset.effect === st.effect));
+  $('picker').value = st.color;
+  $('brightness').value = st.brightness; $('bOut').textContent = st.brightness;
+  $('speed').value = st.speed; $('sOut').textContent = st.speed;
+}
+
+// ----- live preview: mirrors exactly what is sent to the devices
+function paint(el, color) {
+  const lit = color && color !== '#000000';
+  const glow = lit ? `0 0 12px ${color}` : 'none';
+  if (el.classList.contains('fan')) { el.style.borderColor = color || '#222'; el.style.boxShadow = lit ? `0 0 18px ${color}, inset 0 0 10px ${color}` : 'none'; }
+  else { el.style.background = color || '#222'; el.style.boxShadow = glow; }
+}
+
+async function loop() {
+  try {
+    const frame = await api('/api/frame');
+    const byKind = {};
+    for (const d of state.devices) {
+      const colors = frame[d.id];
+      if (colors) (byKind[d.kind] = byKind[d.kind] || []).push(...colors);
+    }
+    for (const [kind, els] of Object.entries(VIS)) {
+      const colors = byKind[kind] || [];
+      els.forEach((el, j) => paint(el, colors.length ? colors[Math.floor(j * colors.length / els.length)] : null));
+    }
+    const first = Object.values(byKind)[0];
+    const c = first && first[0];
+    if (c && c !== lastColor && c !== '#000000') { $('brand').style.color = c; lastColor = c; }
+  } catch (e) { /* app closed */ }
+  setTimeout(loop, 50);
+}
+
+api('/api/state').then((s) => { render(s); loop(); });
+</script>
+</body>
+</html>
