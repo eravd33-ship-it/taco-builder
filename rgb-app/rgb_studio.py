@@ -333,8 +333,10 @@ def stop_openrgb() -> None:
         pass
 
 
-def launch_openrgb(path: Path) -> None:
-    """Start OpenRGB minimised, with its SDK server on, as administrator if the user allows."""
+def launch_openrgb(path: Path) -> bool:
+    """Start OpenRGB minimised, with its SDK server on, as administrator if the user allows.
+
+    Returns True when it runs as administrator (needed for motherboard and RAM lights)."""
     import subprocess
 
     args = ["--startminimized", "--server"]
@@ -345,11 +347,16 @@ def launch_openrgb(path: Path) -> None:
         # "runas" shows the Windows "allow changes?" prompt; admin rights let OpenRGB reach RAM and motherboard lights
         rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(path), " ".join(args), str(path.parent), 7)
         if rc > 32:
-            return
+            return True
         log(f"admin start refused ({rc}), starting normally")
-        subprocess.Popen([str(path), *args], cwd=str(path.parent), creationflags=0x00000008)  # DETACHED_PROCESS
-    else:
-        subprocess.Popen([str(path), *args], cwd=str(path.parent), start_new_session=True)
+        # started through a hidden cmd, so OpenRGB writes its log into that hidden window and not into ours
+        subprocess.Popen(["cmd", "/c", "start", "", "/min", str(path), *args], cwd=str(path.parent),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=0x08000000)  # CREATE_NO_WINDOW
+        return False
+    subprocess.Popen([str(path), *args], cwd=str(path.parent), start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
 
 
 def log(message: str) -> None:
@@ -385,6 +392,7 @@ class Engine:
         self.finder, self.launcher, self.is_running, self.stopper = finder, launcher, is_running, stopper
         self.downloader = downloader
         self.progress = 0
+        self.admin = True  # False once we know OpenRGB runs without administrator rights
         self.backend = DemoBackend()
         self.devices: list[Device] = self.backend.connect()
         self.status = DEMO if demo else SEARCHING
@@ -504,7 +512,7 @@ class Engine:
         self.status = STARTING
         self.launched_at = time.monotonic()
         try:
-            self.launcher(path)
+            self.admin = self.launcher(path) is not False
         except Exception as exc:
             log(f"could not start OpenRGB: {exc!r}")
             self.status, self.detail, self.launched_at = NO_SERVER, exc.__class__.__name__, None
@@ -581,6 +589,7 @@ class Engine:
                 "status": self.status,
                 "detail": self.detail,
                 "progress": self.progress,
+                "admin": self.admin,
                 "openrgb_path": self.openrgb_path,
                 "settings": self.settings,
                 "devices": [d.info() for d in self.devices],
@@ -724,15 +733,16 @@ def main(argv=None) -> None:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(engine, args.port))
     except OSError:
         # the app is already open: just show its window again
-        print(f"{APP_NAME} כבר פתוח: {url}")
+        print(f"{APP_NAME} is already open: {url}")
         if not args.no_browser:
             webbrowser.open(url)
         return
     threading.Thread(target=engine.run, daemon=True).start()
 
-    print(f"{APP_NAME} פועל: {url}")
-    print("מצב:", "מחובר ל-OpenRGB" if engine.connected else "מחפש את OpenRGB ומחבר אותו לבד...")
-    print("לסגירה: סגור את החלון הזה או לחץ Ctrl+C")
+    # English on purpose: the Windows console shows Hebrew backwards. The window itself is in Hebrew.
+    print(f"{APP_NAME} is running. Its window is open in your browser: {url}")
+    print("Status:", "connected to OpenRGB" if engine.connected else "looking for OpenRGB and connecting by itself...")
+    print("Keep this window open while you use the lights (you can minimise it). Close it to quit.")
     if not args.no_browser:
         webbrowser.open(url)
     try:

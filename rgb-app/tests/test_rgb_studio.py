@@ -285,3 +285,11 @@ def test_download_failure_message_survives_the_retry_loop(no_server):
     engine.ensure_connected()
     engine.ensure_connected()
     assert engine.status == rs.NOT_INSTALLED and engine.detail == "download_failed"
+
+
+def test_knows_when_openrgb_runs_without_admin(no_server, tmp_path):
+    exe = tmp_path / "OpenRGB.exe"
+    engine = rs.Engine(demo=False, host="127.0.0.1", port=1, finder=lambda saved: exe,
+                       launcher=lambda p: False, is_running=lambda: False, stopper=lambda: None)
+    engine.ensure_connected()
+    assert engine.status == rs.STARTING and engine.state()["admin"] is False

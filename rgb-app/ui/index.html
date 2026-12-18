@@ -110,6 +110,7 @@
   .devices { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
   .devices label { display: flex; gap: 10px; align-items: center; background: #1b2130; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
   .devices small { color: var(--muted); margin-inline-start: auto; }
+  .admin-tip { margin-top: 4px; font-size: 13px; color: #ffd27a; background: #1a1708; border: 1px solid #5a4614; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
   .row { display: flex; gap: 8px; }
   .btn { flex: 1; background: #1b2130; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; font: inherit; }
   .btn:hover { border-color: var(--muted); }
@@ -255,6 +256,13 @@ function render(s) {
     const kind = document.createElement('small'); kind.textContent = KIND_LABEL[d.kind] || d.kind;
     l.append(cb, name, kind); list.appendChild(l);
   });
+  if (live && !s.admin) {
+    const tip = document.createElement('div'); tip.className = 'admin-tip';
+    tip.innerHTML = '<span><b>הלדים של המחשב עצמו לא מופיעים?</b> OpenRGB רץ בלי הרשאת מנהל. לחץ כאן ואשר בחלון של Windows (<b>כן</b>).</span>';
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'הפעל מחדש כמנהל';
+    b.onclick = async () => { b.disabled = true; render(await api('/api/start-openrgb', { restart: true })); };
+    tip.appendChild(b); list.appendChild(tip);
+  }
   for (const k of ['pc', 'keyboard', 'mouse']) {
     $('g-' + k).classList.toggle('none', !s.devices.some((d) => d.kind === k));
   }
@@ -341,6 +349,7 @@ async function refresh() {
   try {
     const s = await api('/api/state');
     const changed = !state || s.status !== state.status || s.backend !== state.backend || s.devices.length !== state.devices.length
+      || s.admin !== state.admin
       || s.progress !== state.progress || s.detail !== state.detail;
     if (changed) render(s); else { state.status = s.status; }
   } catch (e) { /* app closed */ }
