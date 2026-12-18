@@ -8,7 +8,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.zombieplay.escapemode"
+        applicationId = "com.zombieplay.escape"
         minSdk = 26
         targetSdk = 35
         // The build workflow sets these, so every published build gets a higher number.
