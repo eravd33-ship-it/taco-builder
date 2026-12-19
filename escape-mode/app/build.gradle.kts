@@ -8,7 +8,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.zombieplay.escape"
+        applicationId = "com.zombieplay.bricha"
         minSdk = 26
         targetSdk = 35
         // The build workflow sets these, so every published build gets a higher number.
@@ -17,23 +17,24 @@ android {
     }
 
     // The same key must sign every version, otherwise Android refuses to update the app.
-    // The workflow writes it from the ESCAPE_MODE_KEYSTORE secret; without it, the debug key is used.
-    val keystorePath = System.getenv("ESCAPE_KEYSTORE_FILE")
+    // The key is kept in the project (signing-key.p12), as the owner chose, so every build,
+    // here or on GitHub, can install over the previous one. ESCAPE_KEYSTORE_FILE overrides it.
     signingConfigs {
-        if (keystorePath != null) {
-            create("stable") {
-                storeFile = file(keystorePath)
-                storePassword = "escapemode"
-                keyAlias = "escapemode"
-                keyPassword = "escapemode"
-            }
+        create("stable") {
+            storeFile = file(System.getenv("ESCAPE_KEYSTORE_FILE") ?: "signing-key.p12")
+            storePassword = "escapemode"
+            keyAlias = "escapemode"
+            keyPassword = "escapemode"
         }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("stable")
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("stable") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("stable")
         }
     }
     compileOptions {

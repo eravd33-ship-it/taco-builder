@@ -5,16 +5,12 @@ name: Build Escape Mode (Android)
 # and updates itself. Releases are marked "not latest", so the site's
 # Creator Desk download button is not affected.
 #
-# Publishing needs the repository secret ESCAPE_MODE_KEYSTORE (base64 of the
-# signing key), so every version is signed with the same key. Without it the
-# APK is only uploaded as a run artifact.
+# Every version is signed with the same key (escape-mode/app/signing-key.p12),
+# so each release installs over the previous one. A repository secret
+# ESCAPE_MODE_KEYSTORE (base64 of a key) overrides it, if set.
 on:
   workflow_dispatch:
     inputs:
-      publish_without_key:
-        description: "Publish a temporary pre-release signed with a one-off key (cannot self-update)"
-        type: boolean
-        default: false
       screenshot:
         description: "Install the APK on an emulator and attach screenshots to the escape-mode-preview release"
         type: boolean
@@ -83,7 +79,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish the release (the app updates itself from it)
-        if: env.HAS_KEY == 'true' && github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,20 +87,6 @@ jobs:
             --title "מצב בריחה $ESCAPE_VERSION_NAME" \
             --notes "$(git log -1 --pretty=%s)" \
             --target "$GITHUB_SHA" \
-            --latest=false
-
-      # A one-off download when the key secret is not set yet. Marked as a pre-release,
-      # so the app's updater ignores it; a version installed from it cannot self-update.
-      - name: Publish a temporary pre-release (no stable key)
-        if: env.HAS_KEY != 'true' && inputs.publish_without_key
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "escape-mode-v$ESCAPE_VERSION_CODE" escape-mode.apk \
-            --title "מצב בריחה $ESCAPE_VERSION_NAME (גרסה זמנית)" \
-            --notes "גרסה זמנית להורדה ישירה. היא לא מתעדכנת לבד; אחרי שמפתח החתימה יתווסף, מוחקים אותה ומתקינים את הגרסה הרגילה." \
-            --target "$GITHUB_SHA" \
-            --prerelease \
             --latest=false
 
   # Installs the APK on an Android emulator and takes screenshots of the main screen.
@@ -134,8 +116,8 @@ jobs:
           disable-animations: true
           script: |
             adb install -r escape-mode.apk
-            adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER com.zombieplay.escape
-            adb shell monkey -p com.zombieplay.escape -c android.intent.category.LAUNCHER 1
+            adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER com.zombieplay.bricha
+            adb shell monkey -p com.zombieplay.bricha -c android.intent.category.LAUNCHER 1
             sleep 10
             adb exec-out screencap -p > screen-1.png
             adb shell input swipe 540 1800 540 700 400
