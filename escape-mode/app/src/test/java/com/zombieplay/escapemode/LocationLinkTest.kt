@@ -69,4 +69,30 @@ class LocationLinkTest {
     }
 
     @Test fun nothing() = assertNull(LocationLink.parseOffline("hello there"))
+
+    @Test fun queryFromAddressLink() =
+        assertEquals("Dizengoff Center, Tel Aviv", LocationLink.placeQuery("https://maps.google.com/?q=Dizengoff+Center,+Tel+Aviv&ftid=0x1:0x2"))
+
+    @Test fun queryFromPlaceLinkWithoutCoordinates() =
+        assertEquals("Dizengoff Center", LocationLink.placeQuery("https://www.google.com/maps/place/Dizengoff+Center/data=!4m2!3m1!1s0x151d4b9f:0x2"))
+
+    @Test fun queryFromSharedText() =
+        assertEquals("דיזנגוף סנטר", LocationLink.placeQuery("דיזנגוף סנטר\nhttps://maps.app.goo.gl/AbCdEf123"))
+
+    @Test fun queryFromTypedName() = assertEquals("דיזנגוף 50 תל אביב", LocationLink.placeQuery("  דיזנגוף 50 תל אביב "))
+
+    @Test fun noQueryInBareShortLink() = assertNull(LocationLink.placeQuery("https://maps.app.goo.gl/AbCdEf123"))
+
+    @Test fun lookupWithoutLinkNeedsNoNetwork() {
+        val r = LocationLink.lookup("מרכז עזריאלי")
+        assertNull(r.result)
+        assertEquals("מרכז עזריאלי", r.query)
+    }
+
+    @Test fun appStateCenter() {
+        val r = LocationLink.parseAppState("window.APP_INITIALIZATION_STATE=[[[1752.3,34.7754,32.0755],[0,0,0],[1024,768],13.1]")
+        assertNotNull(r)
+        assertEquals(32.0755, r!!.lat, 0.00001)
+        assertEquals(34.7754, r.lng, 0.00001)
+    }
 }

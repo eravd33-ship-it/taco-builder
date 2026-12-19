@@ -51,13 +51,21 @@ object LocationLink {
         return null
     }
 
+    /** What [lookup] found: the location, or else a name/address to search for (geocode). */
+    data class Lookup(val result: Result?, val query: String?)
+
+    /** [lookup] without the name fallback. Blocking: call off the main thread. */
+    fun resolve(text: String): Result? = lookup(text).result
+
     /**
-     * Like [parseOffline], and for short links follows the redirects (and as a last resort reads
-     * the page) to find the location. Blocking: call off the main thread.
+     * Like [parseOffline]; for short links follows the redirects and reads the page to find the
+     * location. If there is none, returns a place name or address found on the way, to geocode.
+     * Blocking: call off the main thread.
      */
-    fun resolve(text: String): Result? {
-        parseOffline(text)?.let { return it }
-        val start = findUrl(text) ?: return null
+    fun lookup(text: String): Lookup {
+        parseOffline(text)?.let { return Lookup(it, null) }
+        var query = placeQuery(text)
+        val start = findUrl(text) ?: return Lookup(null, query)
         val name = guessName(text, decode(text))
         var url = start
         repeat(8) {
@@ -73,23 +81,68 @@ object LocationLink {
                 val location = conn.getHeaderField("Location")
                 if (code in 300..399 && location != null) {
                     url = URL(URL(url), location).toString()
-                    parseOffline(url)?.let { r -> return r.copy(name = name ?: r.name) }
+                    parseOffline(url)?.let { r -> return Lookup(r.copy(name = name ?: r.name), null) }
+                    if (query == null) query = placeQuery(url)
                 } else {
-                    if (code != 200) return null
-                    // The page itself usually carries the place, e.g. in its preview image link.
+                    if (code != 200) return Lookup(null, query)
                     val body = conn.inputStream.bufferedReader().use { r ->
-                        val buf = CharArray(400_000)
-                        val n = r.read(buf)
-                        if (n > 0) String(buf, 0, n) else ""
-                    }
-                    val r = parseOffline(body.replace("&amp;", "&")) ?: return null
-                    return r.copy(name = name ?: guessName(url, decode(url)))
+                        val sb = StringBuilder()
+                        val buf = CharArray(64 * 1024)
+                        while (sb.length < 1_500_000) {
+                            val n = r.read(buf)
+                            if (n < 0) break
+                            sb.append(buf, 0, n)
+                        }
+                        sb.toString()
+                    }.replace("&amp;", "&")
+                    val pageName = name ?: guessName(url, decode(url)) ?: pageTitle(body)
+                    (parseOffline(body) ?: parseAppState(body))?.let { r -> return Lookup(r.copy(name = pageName), null) }
+                    return Lookup(null, query ?: pageTitle(body))
                 }
             } finally {
                 conn.disconnect()
             }
         }
+        return Lookup(null, query)
+    }
+
+    /**
+     * A place name or address in the text, to search for when it has no coordinates:
+     * q=/query= values, /maps/place/NAME, the name line of shared text, or the text itself
+     * when it is not a link ("דיזנגוף סנטר", "דיזנגוף 50 תל אביב").
+     */
+    fun placeQuery(text: String): String? {
+        val decoded = decode(text)
+        Regex("[?&](?:q|query|destination|daddr)=([^&#]+)").findAll(decoded)
+            .map { it.groupValues[1].replace('+', ' ').trim() }
+            .firstOrNull { it.isNotBlank() && PLAIN.find(it) == null }
+            ?.let { return it }
+        Regex("/maps/(?:place|search)/([^/@?]+)").find(decoded)?.let {
+            val n = it.groupValues[1].replace('+', ' ').trim()
+            if (n.isNotBlank() && PLAIN.find(n) == null) return n
+        }
+        guessName(text, decoded)?.let { return it }
+        if (URL_RE.find(text) == null) {
+            val t = text.trim()
+            if (t.length in 2..150) return t
+        }
         return null
+    }
+
+    /** Google Maps pages keep the map center as [[[zoom, lng, lat]... in their start-up data. */
+    fun parseAppState(body: String): Result? {
+        val m = Regex("\\[\\[\\[-?\\d+(?:\\.\\d+)?,(-?\\d{1,3}\\.\\d+),(-?\\d{1,3}\\.\\d+)\\]").find(body) ?: return null
+        val p = point(m.groupValues[2], m.groupValues[1]) ?: return null
+        return Result(p.first, p.second, null)
+    }
+
+    /** The place from the page's og:title, e.g. "Dizengoff Center · Dizengoff St 50, Tel Aviv". */
+    private fun pageTitle(body: String): String? {
+        val t = Regex("<meta[^>]+content=\"([^\"]+)\"[^>]+property=\"og:title\"").find(body)?.groupValues?.get(1)
+            ?: Regex("<meta[^>]+property=\"og:title\"[^>]+content=\"([^\"]+)\"").find(body)?.groupValues?.get(1)
+            ?: return null
+        val clean = t.substringBefore(" · ").removeSuffix(" - Google Maps").trim()
+        return clean.takeIf { it.isNotBlank() && !it.equals("Google Maps", true) }
     }
 
     private fun point(a: String, b: String): Pair<Double, Double>? {

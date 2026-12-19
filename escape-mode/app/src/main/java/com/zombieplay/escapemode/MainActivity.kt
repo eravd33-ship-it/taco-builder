@@ -214,17 +214,33 @@ class MainActivity : ComponentActivity() {
             )
             return
         }
-        toast("מאתר מיקום…")
-        LocationServices.getFusedLocationProviderClient(this)
-            .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
-            .addOnSuccessListener { loc ->
-                if (loc == null) {
-                    toast("לא הצלחתי למצוא את המיקום. ודאו שהמיקום בטלפון דלוק")
-                } else {
-                    showPlaceDialog(loc.latitude, loc.longitude, null)
+        val lm = getSystemService(android.location.LocationManager::class.java)
+        if (!androidx.core.location.LocationManagerCompat.isLocationEnabled(lm)) {
+            AlertDialog.Builder(this)
+                .setTitle("המיקום בטלפון כבוי")
+                .setMessage("כדי למצוא איפה אתם, צריך להדליק את המיקום. אחרי שמדליקים, חוזרים ולוחצים שוב.")
+                .setPositiveButton("להגדרות") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 }
+                .setNegativeButton(R.string.cancel, null)
+                .show()
+            return
+        }
+        toast("מאתר מיקום…")
+        val fused = LocationServices.getFusedLocationProviderClient(this)
+        val fallbackToLast = {
+            fused.lastLocation
+                .addOnSuccessListener { last ->
+                    if (last != null) showPlaceDialog(last.latitude, last.longitude, null)
+                    else toast("לא הצלחתי למצוא את המיקום. נסו ליד חלון או בחוץ, או הוסיפו לפי שם")
+                }
+                .addOnFailureListener { toast("לא הצלחתי למצוא את המיקום") }
+        }
+        fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+            .addOnSuccessListener { loc ->
+                if (loc != null) showPlaceDialog(loc.latitude, loc.longitude, null) else fallbackToLast()
             }
-            .addOnFailureListener { toast("לא הצלחתי למצוא את המיקום") }
+            .addOnFailureListener { fallbackToLast() }
     }
 
     /** Asks for a link (Google Maps, Waze) or coordinates; prefilled from the clipboard if it holds one. */
@@ -235,7 +251,7 @@ class MainActivity : ComponentActivity() {
             setPadding(pad, pad / 2, pad, 0)
         }
         val input = EditText(this).apply {
-            hint = "הדביקו כאן קישור או קואורדינטות"
+            hint = "קישור, שם מקום או כתובת"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             maxLines = 3
         }
@@ -246,36 +262,56 @@ class MainActivity : ComponentActivity() {
         }
         form.addView(input)
         form.addView(TextView(this).apply {
-            text = "בגוגל מפות: פותחים את המקום ← שיתוף ← העתקת קישור.\n" +
+            text = "אפשר לכתוב שם או כתובת, למשל: דיזנגוף סנטר.\n" +
+                "בגוגל מפות: פותחים את המקום ← שיתוף ← העתקת קישור.\n" +
                 "ב-Waze: פותחים את המקום ← שיתוף ← העתקה.\n" +
                 "אפשר גם לשתף ישר מגוגל מפות או מ-Waze אל מצב בריחה."
             textSize = 12f
             setPadding(0, pad / 2, 0, 0)
         })
         AlertDialog.Builder(this)
-            .setTitle("🔗 מקום חדש מקישור")
+            .setTitle("🔗 מקום חדש")
             .setView(form)
             .setPositiveButton(R.string.ok) { _, _ -> addPlaceFromText(input.text.toString()) }
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
-    /** Finds the location in a link or shared text (short links need the internet), then asks for a name. */
+    /**
+     * Finds the location in a link, shared text, or a typed name/address, then asks for a name.
+     * Short links need the internet; names and addresses are looked up with Android's geocoder.
+     */
     private fun addPlaceFromText(text: String) {
         if (text.isBlank()) return
         LocationLink.parseOffline(text)?.let { showPlaceDialog(it.lat, it.lng, it.name); return }
-        if (LocationLink.findUrl(text) == null) {
-            toast("לא מצאתי מיקום. הדביקו קישור מגוגל מפות או Waze, או קואורדינטות כמו 32.0755, 34.7754")
-            return
-        }
-        toast("מאתר את המקום מהקישור…")
+        toast("מחפש את המקום…")
         io.execute {
-            val r = runCatching { LocationLink.resolve(text) }.getOrNull()
+            val lookup = runCatching { LocationLink.lookup(text) }
+                .getOrElse { LocationLink.Lookup(null, LocationLink.placeQuery(text)) }
+            val query = lookup.query
+            val found = lookup.result ?: query?.let { geocode(it) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (r != null) showPlaceDialog(r.lat, r.lng, r.name)
-                else toast("לא הצלחתי למצוא מיקום בקישור. בדקו שיש אינטרנט, או נסו קואורדינטות")
+                if (found != null) {
+                    showPlaceDialog(found.lat, found.lng, found.name ?: query?.substringBefore(',')?.take(40))
+                } else {
+                    toast("לא מצאתי את המקום. נסו לכתוב שם או כתובת, למשל: דיזנגוף סנטר תל אביב")
+                }
             }
+        }
+    }
+
+    /** A place name or address to coordinates, preferring results in Israel. Blocking. */
+    private fun geocode(query: String): LocationLink.Result? {
+        if (!android.location.Geocoder.isPresent()) return null
+        val g = android.location.Geocoder(this, java.util.Locale("iw", "IL"))
+        return try {
+            @Suppress("DEPRECATION")
+            val hit = g.getFromLocationName(query, 1, 29.4, 34.2, 33.4, 35.95)?.firstOrNull()
+                ?: @Suppress("DEPRECATION") g.getFromLocationName(query, 1)?.firstOrNull()
+            hit?.let { LocationLink.Result(it.latitude, it.longitude, null) }
+        } catch (e: Exception) {
+            null
         }
     }
 
