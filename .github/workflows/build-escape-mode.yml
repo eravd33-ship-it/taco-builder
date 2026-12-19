@@ -1,0 +1,144 @@
+name: Build Escape Mode (Android)
+
+# Builds the "מצב בריחה" Android app and, on every push, publishes it as a
+# GitHub release (tag escape-mode-v<versionCode>). The app checks these releases
+# and updates itself. Releases are marked "not latest", so the site's
+# Creator Desk download button is not affected.
+#
+# Every version is signed with the same key (escape-mode/app/signing-key.p12),
+# so each release installs over the previous one. A repository secret
+# ESCAPE_MODE_KEYSTORE (base64 of a key) overrides it, if set.
+on:
+  workflow_dispatch:
+    inputs:
+      screenshot:
+        description: "Install the APK on an emulator and attach screenshots to the escape-mode-preview release"
+        type: boolean
+        default: false
+  push:
+    paths:
+      - "escape-mode/**"
+      - ".github/workflows/build-escape-mode.yml"
+  pull_request:
+    paths:
+      - "escape-mode/**"
+      - ".github/workflows/build-escape-mode.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the release
+    env:
+      HAS_KEY: ${{ secrets.ESCAPE_MODE_KEYSTORE != '' }}
+    defaults:
+      run:
+        working-directory: escape-mode
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version number
+        run: |
+          echo "ESCAPE_VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "ESCAPE_VERSION_NAME=1.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
+      - name: Signing key
+        if: env.HAS_KEY == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.ESCAPE_MODE_KEYSTORE }}
+        run: |
+          echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/escape-mode.p12"
+          echo "ESCAPE_KEYSTORE_FILE=$RUNNER_TEMP/escape-mode.p12" >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk escape-mode.apk
+
+      - name: Check the APK installs (signature, manifest)
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs escape-mode.apk
+          "$BT/aapt2" dump badging escape-mode.apk | head -20
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: escape-mode-apk
+          path: escape-mode/escape-mode.apk
+          if-no-files-found: error
+
+      - name: Publish the release (the app updates itself from it)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "escape-mode-v$ESCAPE_VERSION_CODE" escape-mode.apk \
+            --title "מצב בריחה $ESCAPE_VERSION_NAME" \
+            --notes "$(git log -1 --pretty=%s)" \
+            --target "$GITHUB_SHA" \
+            --latest=false
+
+  # Installs the APK on an Android emulator and takes screenshots of the main screen.
+  preview:
+    needs: build
+    if: inputs.screenshot
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35, 36]
+    permissions:
+      contents: write # to attach the screenshots to a release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: escape-mode-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb install escape-mode.apk
+            adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER com.zombieplay.bricha
+            adb shell monkey -p com.zombieplay.bricha -c android.intent.category.LAUNCHER 1
+            sleep 10
+            adb exec-out screencap -p > screen-1-api${{ matrix.api }}.png
+            adb shell input swipe 540 1800 540 700 400
+            sleep 3
+            adb exec-out screencap -p > screen-2-api${{ matrix.api }}.png
+            adb shell input swipe 540 1800 540 700 400
+            sleep 3
+            adb exec-out screencap -p > screen-3-api${{ matrix.api }}.png
+            adb shell input keyevent KEYCODE_HOME
+            sleep 3
+            adb exec-out screencap -p > home-api${{ matrix.api }}.png
+
+      - name: Attach the screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view escape-mode-preview -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create escape-mode-preview -R "$GITHUB_REPOSITORY" --prerelease --latest=false \
+              --title "מצב בריחה: צילומי מסך" --notes "צילומי מסך מאמולטור, נוצרים אוטומטית." --target "$GITHUB_SHA"
+          gh release upload escape-mode-preview *-api${{ matrix.api }}.png --clobber -R "$GITHUB_REPOSITORY"

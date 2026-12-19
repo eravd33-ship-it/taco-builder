@@ -17,6 +17,7 @@
 | `guide.html` | מדריך שימוש: מסכים, תזכורות, חיבור לגוגל, העוזר, נתונים ופרטיות, פתרון בעיות |
 | `taco.html` | 🌮 בנה טאקו, האתר המקורי |
 | `scoreboard/` | 🏆 לוח ניקוד ל-OBS (איתמר נגד סגימון) עם כפתור נקודה וצליל, ראו [`scoreboard/README.md`](scoreboard/README.md) |
+| `escape-mode/` | 🧟 מצב בריחה: אפליקציית אנדרואיד (Kotlin) שרוטטת ומתריעה בכניסה לדיזנגוף סנטר ומקומות נוספים, ראו [`escape-mode/README.md`](escape-mode/README.md) |
 | `404.html`, `robots.txt`, `sitemap.xml` | עמוד שגיאה וקבצים למנועי חיפוש |
 | `assets/site.css`, `assets/site.js` | העיצוב (בהיר וכהה אוטומטית) והסקריפט של דף ההורדה |
 | `assets/img/` | הסמל, צילומי המסך ותמונת השיתוף |
