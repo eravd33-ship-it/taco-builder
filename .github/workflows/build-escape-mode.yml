@@ -67,7 +67,7 @@ jobs:
       - name: Build the APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
           cp app/build/outputs/apk/release/app-release.apk escape-mode.apk
 
       - name: Check the APK installs (signature, manifest)

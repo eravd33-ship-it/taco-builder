@@ -52,4 +52,6 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     // Play services pulls in an old Fragment that breaks permission requests; use a current one.
     implementation("androidx.fragment:fragment-ktx:1.8.5")
+
+    testImplementation("junit:junit:4.13.2")
 }

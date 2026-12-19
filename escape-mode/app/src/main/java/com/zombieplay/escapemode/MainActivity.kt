@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
             Alarm.fire(this, "בדיקה", 1)
         }
         findViewById<Button>(R.id.addHere).setOnClickListener { addCurrentLocation() }
-        findViewById<Button>(R.id.addCoords).setOnClickListener { showPlaceDialog(null, null) }
+        findViewById<Button>(R.id.addCoords).setOnClickListener { showLinkDialog() }
 
         soundLabel = findViewById(R.id.soundLabel)
         findViewById<Button>(R.id.soundChoose).setOnClickListener { chooseSound() }
@@ -221,23 +221,74 @@ class MainActivity : ComponentActivity() {
                 if (loc == null) {
                     toast("לא הצלחתי למצוא את המיקום. ודאו שהמיקום בטלפון דלוק")
                 } else {
-                    showPlaceDialog(loc.latitude, loc.longitude)
+                    showPlaceDialog(loc.latitude, loc.longitude, null)
                 }
             }
             .addOnFailureListener { toast("לא הצלחתי למצוא את המיקום") }
     }
 
-    /** Asks for a name (and coordinates, if not given) and adds the place. */
-    private fun showPlaceDialog(lat: Double?, lng: Double?) {
-        val pad = (16 * resources.displayMetrics.density).toInt()
+    /** Asks for a link (Google Maps, Waze) or coordinates; prefilled from the clipboard if it holds one. */
+    private fun showLinkDialog() {
+        val pad = dp(16)
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
         }
-        val name = EditText(this).apply { hint = "שם המקום (למשל: הסניף ליד העבודה)" }
-        val coords = EditText(this).apply {
-            hint = "קואורדינטות, למשל 32.0755, 34.7754"
-            inputType = InputType.TYPE_CLASS_TEXT
+        val input = EditText(this).apply {
+            hint = "הדביקו כאן קישור או קואורדינטות"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            maxLines = 3
+        }
+        val clip = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+            .primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        if (clip != null && (LocationLink.findUrl(clip) != null || LocationLink.parseOffline(clip) != null)) {
+            input.setText(clip.trim())
+        }
+        form.addView(input)
+        form.addView(TextView(this).apply {
+            text = "בגוגל מפות: פותחים את המקום ← שיתוף ← העתקת קישור.\n" +
+                "ב-Waze: פותחים את המקום ← שיתוף ← העתקה.\n" +
+                "אפשר גם לשתף ישר מגוגל מפות או מ-Waze אל מצב בריחה."
+            textSize = 12f
+            setPadding(0, pad / 2, 0, 0)
+        })
+        AlertDialog.Builder(this)
+            .setTitle("🔗 מקום חדש מקישור")
+            .setView(form)
+            .setPositiveButton(R.string.ok) { _, _ -> addPlaceFromText(input.text.toString()) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Finds the location in a link or shared text (short links need the internet), then asks for a name. */
+    private fun addPlaceFromText(text: String) {
+        if (text.isBlank()) return
+        LocationLink.parseOffline(text)?.let { showPlaceDialog(it.lat, it.lng, it.name); return }
+        if (LocationLink.findUrl(text) == null) {
+            toast("לא מצאתי מיקום. הדביקו קישור מגוגל מפות או Waze, או קואורדינטות כמו 32.0755, 34.7754")
+            return
+        }
+        toast("מאתר את המקום מהקישור…")
+        io.execute {
+            val r = runCatching { LocationLink.resolve(text) }.getOrNull()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (r != null) showPlaceDialog(r.lat, r.lng, r.name)
+                else toast("לא הצלחתי למצוא מיקום בקישור. בדקו שיש אינטרנט, או נסו קואורדינטות")
+            }
+        }
+    }
+
+    /** Asks for a name and radius for a found location and adds the place. */
+    private fun showPlaceDialog(lat: Double, lng: Double, suggestedName: String?) {
+        val pad = dp(16)
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val name = EditText(this).apply {
+            hint = "שם המקום (למשל: הסניף ליד העבודה)"
+            if (suggestedName != null) setText(suggestedName)
         }
         val radius = EditText(this).apply {
             hint = "רדיוס במטרים"
@@ -245,40 +296,32 @@ class MainActivity : ComponentActivity() {
             inputType = InputType.TYPE_CLASS_NUMBER
         }
         form.addView(name)
-        if (lat == null) {
-            form.addView(coords)
-            form.addView(TextView(this).apply {
-                text = "טיפ: בגוגל מפות לוחצים לחיצה ארוכה על המקום ומעתיקים את המספרים שמופיעים למעלה."
-                textSize = 12f
-            })
-        }
         form.addView(radius)
+        form.addView(TextView(this).apply {
+            text = "📍 %.5f, %.5f · לחצו \"במפה\" כדי לבדוק".format(java.util.Locale.US, lat, lng)
+            textSize = 12f
+            setPadding(0, pad / 2, 0, 0)
+        })
 
         AlertDialog.Builder(this)
-            .setTitle(if (lat == null) "מקום חדש לפי קואורדינטות" else "להוסיף את המקום הנוכחי?")
+            .setTitle("להוסיף את המקום?")
             .setView(form)
             .setPositiveButton(R.string.ok) { _, _ ->
-                val point = if (lat != null && lng != null) lat to lng else parseCoords(coords.text.toString())
-                if (point == null) {
-                    toast("לא הבנתי את הקואורדינטות. כתבו למשל: 32.0755, 34.7754")
-                    return@setPositiveButton
-                }
                 val r = radius.text.toString().toFloatOrNull()?.coerceIn(100f, 5000f) ?: Place.DEFAULT_RADIUS
                 val placeName = name.text.toString().trim().ifEmpty { "מקום מסוכן" }
-                PlaceStore.add(this, placeName, point.first, point.second, r)
+                PlaceStore.add(this, placeName, lat, lng, r)
                 onPlacesChanged()
                 toast("נוסף: $placeName")
             }
+            .setNeutralButton("במפה", null)
             .setNegativeButton(R.string.cancel, null)
             .show()
-    }
-
-    private fun parseCoords(text: String): Pair<Double, Double>? {
-        val nums = Regex("-?\\d+(?:\\.\\d+)?").findAll(text).map { it.value.toDouble() }.toList()
-        if (nums.size < 2) return null
-        val (lat, lng) = nums
-        if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
-        return lat to lng
+            .also { d ->
+                // "On the map" opens the map without closing the dialog.
+                d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                    openMap(Place("preview", name.text.toString().ifBlank { "מקום" }, lat, lng))
+                }
+            }
     }
 
     private fun confirmDelete(place: Place) {
@@ -451,6 +494,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
+        // A place shared from Google Maps / Waze arrives as text with a link.
+        if (intent.type?.startsWith("text/") == true) {
+            val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
+            if (text.isBlank()) toast("לא מצאתי קישור במה ששותף") else addPlaceFromText(text)
+            return
+        }
         val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         } else {
