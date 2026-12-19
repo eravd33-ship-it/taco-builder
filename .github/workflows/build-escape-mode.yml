@@ -94,6 +94,10 @@ jobs:
     needs: build
     if: inputs.screenshot
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35, 36]
     permissions:
       contents: write # to attach the screenshots to a release
     steps:
@@ -109,26 +113,26 @@ jobs:
 
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: true
           script: |
-            adb install -r escape-mode.apk
+            adb install escape-mode.apk
             adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER com.zombieplay.bricha
             adb shell monkey -p com.zombieplay.bricha -c android.intent.category.LAUNCHER 1
             sleep 10
-            adb exec-out screencap -p > screen-1.png
+            adb exec-out screencap -p > screen-1-api${{ matrix.api }}.png
             adb shell input swipe 540 1800 540 700 400
             sleep 3
-            adb exec-out screencap -p > screen-2.png
+            adb exec-out screencap -p > screen-2-api${{ matrix.api }}.png
             adb shell input swipe 540 1800 540 700 400
             sleep 3
-            adb exec-out screencap -p > screen-3.png
+            adb exec-out screencap -p > screen-3-api${{ matrix.api }}.png
             adb shell input keyevent KEYCODE_HOME
             sleep 3
-            adb exec-out screencap -p > home.png
+            adb exec-out screencap -p > home-api${{ matrix.api }}.png
 
       - name: Attach the screenshots
         env:
@@ -137,4 +141,4 @@ jobs:
           gh release view escape-mode-preview -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create escape-mode-preview -R "$GITHUB_REPOSITORY" --prerelease --latest=false \
               --title "מצב בריחה: צילומי מסך" --notes "צילומי מסך מאמולטור, נוצרים אוטומטית." --target "$GITHUB_SHA"
-          gh release upload escape-mode-preview screen-1.png screen-2.png screen-3.png home.png --clobber -R "$GITHUB_REPOSITORY"
+          gh release upload escape-mode-preview *-api${{ matrix.api }}.png --clobber -R "$GITHUB_REPOSITORY"
