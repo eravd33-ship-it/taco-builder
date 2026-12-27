@@ -141,11 +141,18 @@ def rotate(to):
 def find(text):
     """Where a text is on the screen, or None. Also what uiautomator said."""
     said = sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml").strip()
-    for node in re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml")):
+    xml = sh("cat /sdcard/ui.xml")
+    if "System UI isn't responding" in html.unescape(xml) and text != "Wait":
+        # The emulator's own System UI, never the app: that one is checked at the end.
+        print("      the emulator's System UI is stuck, pressing Wait")
+        press("Wait", tries=3, scroll=False)
+        return None, "System UI was stuck"
+    for node in re.findall(r"<node [^>]*>", xml):
         label = re.search(r' text="([^"]*)"', node)
         if label and html.unescape(label[1]) == text:
             x0, y0, x1, y1 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
-            return ((x0 + x1) // 2, (y0 + y1) // 2), said
+            if x1 > x0 and y1 > y0:  # something scrolled away can be listed with no size, at 0,0
+                return ((x0 + x1) // 2, (y0 + y1) // 2), said
     return None, said
 
 
@@ -502,7 +509,7 @@ def trouble():
 def typing_window(name):
     """Waits for the window to type in, as a person would. Typing before it is there presses the buttons behind it."""
     def ready():
-        sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
+        find("")  # also gets rid of the emulator's own dialogs
         nodes = re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml"))
         return any('class="android.widget.EditText"' in n and 'focused="true"' in n for n in nodes)
     shot(f"{name}-1s")
