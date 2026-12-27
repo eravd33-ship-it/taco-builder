@@ -67,7 +67,8 @@ class FakeActivity : Activity() {
         }
         when (mode) {
             "shorts" -> root.addView(big(R.id.reel_recycler, "SHORTS"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            "shorts_renamed" -> root.addView(big(R.id.reel_new_name, "SHORTS"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            "shorts_renamed" -> root.addView(big(R.id.reel_player_new_name, "SHORTS"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            "shorts_editor" -> root.addView(big(R.id.reel_edit_ui_container, "EDITOR"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             "video" -> {
                 // An ordinary video, with the row of Shorts below it.
                 root.addView(big(R.id.watch_player, "VIDEO"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 7f))
@@ -83,7 +84,10 @@ class FakeActivity : Activity() {
             "subscriptions" -> {
                 root.addView(text("Notifications"))
                 root.addView(text("Blocked One"))
+                root.addView(View(this), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
                 root.addView(text("Another video - 3 minutes - Go to channel - Blocked One"))
+                root.addView(text("Blocked One"))
+                root.addView(text("Subscriptions"))
             }
             "store_tiktok" -> {
                 root.addView(text("TikTok - Videos, Shop & LIVE"))

@@ -90,7 +90,11 @@ class RulesTest {
 
     @Test fun onlyTheShortsPlayer() {
         assertTrue(Targets.isShortsView("reel_recycler"))
-        assertTrue(Targets.isShortsView("reel_time_bar"))
+        assertTrue(Targets.isShortsView("reel_player_overlay_v2_root"))
+        assertTrue(Targets.isShortsView("reel_watch_pager_view_pager"))
+        for (making in listOf("reel_edit_ui_container", "reel_camera_layout", "reel_creation_container", "reel_upload_progressbar", "shorts_camera", "shorts_edit_container")) {
+            assertFalse(making, Targets.isShortsView(making))
+        }
         assertFalse(Targets.isShortsView("watch_player"))
         assertFalse(Targets.isShortsView("results"))
     }
@@ -113,6 +117,8 @@ class RulesTest {
         assertEquals("MrBeast", blocked("Subscribe to MrBeast." to 1000))
         assertEquals("MrBeast", blocked("Current setting is to receive all notifications for MrBeast. Tap to change" to 1000))
         assertEquals("the channel's page", "ערוץ לדוגמה", blocked("ערוץ לדוגמה" to 600, "@example • 5 אלף מנויים" to 700, "הרשמה" to 950))
+        assertEquals("ערוץ לדוגמה", blocked("ערוץ לדוגמה" to 1000, "הרשמה למינוי" to 1000, "מינויים" to 2300))
+        assertEquals("ערוץ לדוגמה", blocked("ערוץ לדוגמה" to 1000, "רשום כמנוי" to 1000))
         assertEquals("ערוץ לדוגמה", blocked("הרשמה לערוץ לדוגמה" to 1000, "ערוץ לדוגמה" to 1000))
     }
 
@@ -120,6 +126,8 @@ class RulesTest {
         assertNull("another channel's video", blocked("Other" to 1000, "Subscribe" to 1000, "MrBeast" to 1600))
         assertNull("suggested", blocked("Other" to 1000, "Subscribe to Other." to 1000, "Title - Go to channel - MrBeast - 5M views" to 1100))
         assertNull("the list of subscriptions", blocked("Notifications" to 100, "MrBeast" to 300))
+        assertNull("just above the tabs", blocked("MrBeast" to 2150, "Subscriptions" to 2300))
+        assertNull("just above the tabs", blocked("ערוץ לדוגמה" to 2150, "מינויים, יש תוכן חדש" to 2300))
         assertNull("another channel", blocked("MrBeast 2" to 1000, "Subscribe to MrBeast 2." to 1000))
         assertNull("another channel", blocked("MrBeast Gaming" to 1000, "Subscribe" to 1000))
         assertNull(blocked())

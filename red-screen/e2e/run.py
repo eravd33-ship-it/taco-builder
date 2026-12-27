@@ -176,6 +176,7 @@ def only_targets():
     check("1 TikTok's store page opens the red screen", open_red(STORE, "store_tiktok") is not None)
     for pkg, mode, name in [
         (YOUTUBE, "video", "an ordinary YouTube video"),
+        (YOUTUBE, "shorts_editor", "making a Short"),
         (STORE, "store_other", "another app's store page"),
         (WHATSAPP, "chat", "WhatsApp"),
     ]:

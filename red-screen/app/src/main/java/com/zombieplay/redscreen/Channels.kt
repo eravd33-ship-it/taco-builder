@@ -16,6 +16,9 @@ data class Seen(val text: String, val top: Int, val bottom: Int) {
  */
 object Channels {
     private val SUBSCRIBE = Regex("subscri|notification|הרשמה|הירש|להירשם|רשום|נרשמ|מינוי|מנויים|התראות")
+
+    /** The Subscriptions tab at the bottom of YouTube. It is always there and says nothing about the page. */
+    private val TAB = listOf("subscriptions", "מינויים")
     private val AFTER_NAME = Regex("""^[\s•·,.\-]*(@|verified|מאומת|\d[\d.,]*\s*(k|m|b|אלף|אלפי|מיליון|א'|מ'|subscri|מנויים)).*""")
 
     /** Without the invisible direction marks YouTube puts around names, and without upper case. */
@@ -28,7 +31,9 @@ object Channels {
     fun blocked(seen: List<Seen>, names: List<String>, screenHeight: Int): String? {
         if (names.isEmpty()) return null
         val all = seen.map { it.copy(text = clean(it.text)) }
-        val buttons = all.filter { it.text.length <= 120 && SUBSCRIBE.containsMatchIn(it.text) }
+        val buttons = all.filter { b ->
+            b.text.length <= 120 && SUBSCRIBE.containsMatchIn(b.text) && TAB.none { b.text.startsWith(it) }
+        }
         if (buttons.isEmpty()) return null
         return names.firstOrNull { name ->
             val n = clean(name)

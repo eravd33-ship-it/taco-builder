@@ -28,6 +28,7 @@ object Targets {
     var lastYoutubeViews: Set<String> = emptySet()
         private set
 
+    // Checked against the resources of the real app (19.17).
     private val SHORTS_VIEWS = listOf("reel_recycler", "reel_player_page_container", "reel_watch_fragment_root", "reel_watch_player")
 
     /** Decides from the window in front. Anything uncertain is "not a match", so nothing gets blocked by mistake. */
@@ -49,8 +50,7 @@ object Targets {
             val hit = root.findAccessibilityNodeInfosByViewId("$YOUTUBE:id/$name").orEmpty().any { isBig(it, screen) }
             if (hit) return Match(Kind.SHORTS, name)
         }
-        // Newer versions of YouTube may rename those. The Shorts player's views all start with "reel",
-        // and only the player (not the Shorts row on the home page) fills the screen.
+        // Newer versions of YouTube may rename those, so any big view of the Shorts player counts.
         val seen = LinkedHashSet<String>()
         val queue = ArrayDeque(listOf(root))
         var budget = 300
@@ -70,7 +70,10 @@ object Targets {
         return null
     }
 
-    fun isShortsView(name: String) = name.startsWith("reel_") || name.startsWith("shorts_player")
+    /** Watching only. Making a Short uses reel_edit_, reel_camera_, reel_upload_, shorts_camera_ and so on, and stays open. */
+    fun isShortsView(name: String) = SHORTS_PLAYER.any { name.startsWith(it) }
+
+    private val SHORTS_PLAYER = listOf("reel_recycler", "reel_player_", "reel_watch_")
 
     private fun channel(root: AccessibilityNodeInfo, screen: Rect, channels: List<String>): Match? {
         if (channels.isEmpty()) return null
