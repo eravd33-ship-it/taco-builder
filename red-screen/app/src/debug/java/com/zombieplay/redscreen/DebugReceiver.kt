@@ -28,7 +28,7 @@ class DebugReceiver : BroadcastReceiver() {
         Log.i(
             "RedState",
             "running=${WatchService.isRunning} off=${s.offReason()} army=${s.army} important=$minutes " +
-                "tasks=${s.tasks.joinToString { t -> "${t.done}:" + t.steps.joinToString("") { if (it.done) "x" else "-" } }} nonce=${intent.getStringExtra("nonce")}",
+                "channels=${s.channels} hours=${s.hours.map { "${it.days.size}d ${it.startMin}-${it.endMin}" }} tasks=${s.tasks.joinToString { t -> "${t.done}:" + t.steps.joinToString("") { if (it.done) "x" else "-" } }} nonce=${intent.getStringExtra("nonce")}",
         )
     }
 }

@@ -2,10 +2,11 @@
 """Goes over the seven rules on an emulator, with stand-ins for TikTok, YouTube, WhatsApp and the store.
 
 Usage: run.py APP_APK TESTAPPS_DIR OUT_DIR PART
-PART is a, b or c. They do not depend on each other and run on separate emulators.
+PART is a, b, c or d. They do not depend on each other and run on separate emulators.
 Prints one line per check and exits with 1 if any failed.
 """
 import glob
+import html
 import os
 import re
 import subprocess
@@ -121,6 +122,38 @@ def open_red(pkg=TIKTOK, mode="main"):
     t = wait(red, 12)
     time.sleep(0.8)
     return t
+
+
+def rotate(to):
+    """Turns the screen (1 = lying down) and tells whether it turned."""
+    def turned():
+        w, h = map(int, re.search(r"cur=(\d+)x(\d+)", sh("dumpsys window displays")).groups())
+        return (w > h) == bool(to)
+    sh("settings put system accelerometer_rotation 0")
+    time.sleep(1)
+    for how in [f"settings put system user_rotation {to}", f"wm user-rotation lock {to}", f"cmd window set-user-rotation lock {to}"]:
+        sh(how)
+        if wait(turned, 5, 0.5) is not None:
+            return True
+    return False
+
+
+def press(text, tries=6, scroll=True):
+    """Taps something by its text, like a person would, scrolling down to it if needed."""
+    for _ in range(tries):
+        sh("uiautomator dump /sdcard/ui.xml")
+        for node in re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml")):
+            label = re.search(r' text="([^"]*)"', node)
+            if label and html.unescape(label[1]) == text:
+                x0, y0, x1, y1 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+                sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}")
+                time.sleep(1)
+                return True
+        if scroll:
+            sh("input swipe 540 1500 540 900 300")
+        time.sleep(1)
+    print(f"      not on the screen: {text}")
+    return False
 
 
 def sms_arrives(text):
@@ -290,20 +323,24 @@ def important():
     for name, setting in [
         ("normal", "true"),
         ("largest text", "settings put system font_scale 2.0"),
-        ("lying down", "settings put system font_scale 1.0; settings put system accelerometer_rotation 0; settings put system user_rotation 1; wm user-rotation lock 1; wm set-user-rotation lock 1"),
+        ("lying down", "settings put system font_scale 1.0"),
     ]:
         sh(setting)
         time.sleep(1.5)
         if name == "lying down":  # turned while the red screen is up
-            wait(lambda: views(RED).get("important", [(0, 0)])[0][0] > size[0] / 2 + 50, 10, 0.5)
+            if not rotate(1):
+                print("SKIP  4 lying down: this emulator did not turn")
+                continue
+            time.sleep(1)
         else:  # the size of the text is taken when the screen opens
             open_red(YOUTUBE, "shorts")
         w, h = size if name != "lying down" else size[::-1]
         at = views(RED).get("important", [(-1, -1)])[0]
         check(f"4 'something important' in view, {name}", 0 < at[0] < w and 0 < at[1] < h, f"{at} in {w}x{h}")
         shot("red-" + name.replace(" ", "-"))
-    sh("settings put system font_scale 1.0; settings put system user_rotation 0; wm user-rotation lock 0; wm set-user-rotation lock 0")
-    time.sleep(2.5)
+    sh("settings put system font_scale 1.0")
+    rotate(0)
+    time.sleep(1)
     if not red():
         open_red(YOUTUBE, "shorts")
     check("4 one tap closes it", tap(RED, "important") and wait(lambda: not red(), 5) is not None)
@@ -373,6 +410,53 @@ def trouble():
     shot("checklist")
 
 
+def editing():
+    """the app's own screens, used by hand"""
+    main = f"am start -n {APP}/.MainActivity"
+    sh(main)
+    time.sleep(2)
+    press("חסום ערוץ")
+    sh("input text MrBeast")
+    shot("add-channel")
+    press("שמור", scroll=False)
+    check("a blocked channel is added", "channels=[MrBeast]" in (s := cmd("state")), s)
+    press("הוסף משימה")
+    sh("input text Film")
+    sh("input keyevent KEYCODE_ENTER")
+    sh("input text Intro")
+    press("שמור", scroll=False)
+    check("a task with a step is added", "tasks=false:-" in (s := cmd("state")), s)
+    shot("main-filled")
+    home()
+    sh(f"am force-stop {APP}")  # also shows that everything was saved
+    sh(main)
+    time.sleep(2)
+    press("הוסף שעות")
+    press("יום א׳", scroll=False)
+    press("יום שבת", scroll=False)
+    shot("add-hours")
+    press("המשך", scroll=False)
+    for _ in range(2):
+        sh("uiautomator dump /sdcard/ui.xml")
+        ok = re.search(r'resource-id="android:id/button1"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', sh("cat /sdcard/ui.xml"))
+        if ok:
+            x0, y0, x1, y1 = map(int, ok.groups())
+            sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}")
+        time.sleep(1.5)
+    check("regular hours are added", "hours=[2d 480-1020]" in (s := cmd("state")), s)
+    check("the channel and the task were kept", "MrBeast" in s and "tasks=false:-" in s, s)
+    shot("main-hours")
+    press("ימים א׳, שבת\n08:00 עד 17:00")
+    press("מחק", scroll=False)
+    check("regular hours are deleted", "hours=[]" in (s := cmd("state")), s)
+    press("בדוק את האפליקציה בטלפון")
+    press("✓ עבד", scroll=False)
+    press("העתק דוח", scroll=False)
+    time.sleep(1)
+    shot("checklist-used")
+    check("the checklist works", top() == f"{APP}/.ChecklistActivity", top())
+
+
 # --- setup ---
 sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global heads_up_notifications_enabled 1")
 for f in [apk, *glob.glob(f"{testapps}/**/*.apk", recursive=True)]:
@@ -388,7 +472,7 @@ zen_before = sh("settings get global zen_mode").strip()
 sound_before = sh("settings get global mode_ringer").strip()
 
 # "calls" is last in its part: it ends with a WhatsApp call, which keeps the red screen away for 45 seconds.
-PARTS = {"a": [only_targets], "b": [trouble, calls], "c": [notifications, leaving, important, army]}
+PARTS = {"a": [only_targets], "b": [trouble, calls], "c": [notifications, leaving, important, army], "d": [editing]}
 for section in PARTS[part]:
     cmd("reset")
     try:
