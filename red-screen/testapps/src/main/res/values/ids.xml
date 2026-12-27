@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="reel_recycler" type="id" />
+    <item name="reel_new_name" type="id" />
+    <item name="reel_shelf" type="id" />
+    <item name="watch_player" type="id" />
+</resources>

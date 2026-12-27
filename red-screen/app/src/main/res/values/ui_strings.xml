@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Red screen -->
+    <string name="red_title">רגע, עצור</string>
+    <string name="red_shorts">לפני השורטס, קודם המשימה.</string>
+    <string name="red_tiktok">לפני טיקטוק, קודם המשימה.</string>
+    <string name="red_store">עמדת להוריד את טיקטוק. קודם המשימה.</string>
+    <string name="important">משהו חשוב</string>
+    <string name="important_hint">סוגר עכשיו ומשהה הכול לשעה</string>
+    <string name="exit">יציאה, המשימה נשמרת</string>
+    <string name="task_yours">המשימה שלך</string>
+    <string name="task_continue">ממשיכים מאיפה שעצרת</string>
+    <string name="task_none_label">אין משימות ברשימה</string>
+    <string name="task_none">מה הדבר האחד שכדאי לעשות עכשיו?</string>
+    <string name="task_done">סיימתי את המשימה</string>
+    <string name="task_add">הוסף משימה</string>
+    <string name="task_again">לעשות שוב</string>
+    <string name="task_hint">בשורה הראשונה המשימה. אפשר להוסיף שלבים, כל שלב בשורה חדשה.</string>
+
+    <!-- Main screen -->
+    <string name="resume">הפעל עכשיו</string>
+    <string name="setup_title">הפעלה ראשונה</string>
+    <string name="setup_service">1. לחץ \"פתח נגישות\".\n2. היכנס ל\"אפליקציות מותקנות\" ובחר \"מסך אדום\".\n3. הפעל ואשר.\n\nאם כתוב \"הגדרה מוגבלת\" או שהמתג אפור: לחץ \"פרטי האפליקציה\", אחר כך על שלוש הנקודות למעלה, ואז \"אפשר הגדרות מוגבלות\". חזור לכאן ונסה שוב.</string>
+    <string name="open_accessibility">פתח נגישות</string>
+    <string name="open_app_info">פרטי האפליקציה</string>
+    <string name="setup_calls">אשר לאפליקציה לדעת שנכנסת שיחה, כדי שהמסך האדום ייעלם מיד. היא לא רואה מי מתקשר ולא מאזינה לשיחה.</string>
+    <string name="allow_calls">אשר זיהוי שיחות</string>
+    <string name="army_title">צבא</string>
+    <string name="army_turn_on">הפעל מצב צבא</string>
+    <string name="army_turn_off">כבה מצב צבא</string>
+    <string name="army_hint_off">מכבה את האפליקציה לגמרי, עד שתדליק אותה בעצמך.</string>
+    <string name="army_hint_on">האפליקציה כבויה. לחץ כדי להדליק אותה.</string>
+    <string name="hours_title">שעות קבועות שבהן היא כבויה</string>
+    <string name="hours_add">הוסף שעות</string>
+    <string name="hours_days">באילו ימים?</string>
+    <string name="hours_from">כבויה משעה</string>
+    <string name="hours_to">עד שעה</string>
+    <string name="tasks_title">המשימות שלי</string>
+    <string name="tasks_hint">המשימה הראשונה ברשימה מופיעה במסך האדום. כשמסיימים אותה, שורטס וטיקטוק פתוחים ל-15 דקות.</string>
+    <string name="checklist_open">בדוק את האפליקציה בטלפון</string>
+    <string name="next">המשך</string>
+    <string name="save">שמור</string>
+    <string name="cancel">ביטול</string>
+    <string name="delete">מחק</string>
+
+    <!-- Checklist -->
+    <string name="checklist_intro">עבור על הסעיפים לפי הסדר וסמן מה קרה. בסוף לחץ \"העתק דוח\" והדבק אותו בצ\'אט עם קלוד. בדוח אין הודעות, שמות או מספרים.</string>
+    <string name="check_ok">✓ עבד</string>
+    <string name="check_bad">✗ לא עבד</string>
+    <string name="check_arm">הכן בדיקה</string>
+    <string name="check_armed">מוכן. עכשיו פתח שורטס</string>
+    <string name="copy_report">העתק דוח</string>
+</resources>

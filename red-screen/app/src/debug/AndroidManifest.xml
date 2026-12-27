@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug builds only: lets the emulator tests set the state. Not part of the released app. -->
+        <receiver
+            android:name=".DebugReceiver"
+            android:exported="true" />
+    </application>
+</manifest>

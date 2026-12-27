@@ -1,0 +1,113 @@
+name: Build Red Screen (Android)
+
+# Builds the "מסך אדום" app and goes over its rules on Android emulators: an incoming call and a
+# WhatsApp message during the red screen, "something important", army mode, a crash, a hang.
+# It does not publish anything. The release APK comes out unsigned.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "red-screen/**"
+      - ".github/workflows/build-red-screen.yml"
+  pull_request:
+    paths:
+      - "red-screen/**"
+      - ".github/workflows/build-red-screen.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: red-screen-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: red-screen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test and build
+        run: |
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :testapps:assembleDebug
+          mkdir -p out/testapps
+          cp app/build/outputs/apk/debug/app-debug.apk out/
+          cp app/build/outputs/apk/release/app-release-unsigned.apk out/
+          find testapps/build/outputs/apk -name '*.apk' -exec cp {} out/testapps/ \;
+
+      - name: Lint
+        run: ./gradlew --no-daemon :app:lintDebug
+
+      - name: What the released app may do
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging out/app-release-unsigned.apk | grep -E "^(package|uses-permission|sdkVersion|targetSdk)"
+          if "$BT/aapt2" dump xmltree --file AndroidManifest.xml out/app-release-unsigned.apk | grep -q DebugReceiver; then
+            echo "The debug receiver got into the release"; exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: red-screen-apks
+          path: red-screen/out
+          if-no-files-found: error
+
+      # The log is the way to fetch the APK for signing.
+      - name: APK
+        run: |
+          sha256sum out/app-release-unsigned.apk
+          echo "BEGIN-APK"; base64 -w 4000 out/app-release-unsigned.apk; echo "END-APK"
+
+  rules:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34, 35, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: red-screen-apks
+          path: apks
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: The seven rules
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 red-screen/e2e/run.py apks/app-debug.apk apks/testapps red-screen/e2e/out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-api${{ matrix.api }}
+          path: red-screen/e2e/out
+
+      - name: Screens
+        if: always()
+        working-directory: red-screen/e2e/out
+        run: |
+          sudo apt-get install -y -qq imagemagick >/dev/null
+          for f in *.png; do
+            convert "$f" -resize 30% -quality 60 "${f%.png}.jpg" || continue
+            echo "BEGIN-IMG ${f%.png}"; base64 -w 4000 "${f%.png}.jpg"; echo "END-IMG"
+          done

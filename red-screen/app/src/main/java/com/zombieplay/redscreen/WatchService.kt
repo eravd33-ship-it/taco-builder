@@ -1,0 +1,180 @@
+package com.zombieplay.redscreen
+
+import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.app.Notification
+import android.content.Intent
+import android.graphics.Point
+import android.graphics.Rect
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+
+/**
+ * Notices Shorts and TikTok and opens the red screen. It never taps, closes or changes anything in
+ * other apps, and whenever it is not sure it does nothing.
+ */
+class WatchService : AccessibilityService() {
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var store: Store
+    private var calls: CallWatcher? = null
+    private var lastCheck = 0L
+    private var lastOpen = -OPEN_GAP_MS
+    private var retries = 0
+    private val opened = ArrayDeque<Long>()
+    private val check = Runnable { safely { check() } }
+
+    override fun onServiceConnected() {
+        store = Store(this)
+        instance = this
+        safely {
+            calls = CallWatcher(this) { safely { onCallChange() } }.also { it.start() }
+            listenTo(redScreenOpen = RedActivity.isShowing)
+            store.log("השירות פועל")
+            queueCheck(500)
+        }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        instance = null
+        main.removeCallbacksAndMessages(null)
+        safely { calls?.stop() }
+        return super.onUnbind(intent)
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) = safely {
+        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            // Only the kind of notification is looked at, never its text, and nothing is done to it.
+            val kind = (event.parcelableData as? Notification)?.category
+            if (kind == Notification.CATEGORY_CALL && RedActivity.isShowing) {
+                CallWatcher.callNotified()
+                RedActivity.close("שיחה נכנסת (התראה)")
+                checkAt(System.currentTimeMillis() + CallWatcher.NOTIFIED_MS)
+            }
+        } else if (event.packageName?.toString() in Targets.ALL) {
+            queueCheck()
+        }
+    }
+
+    /** At most one check every CHECK_GAP_MS, and always one after the last event. */
+    private fun queueCheck(delay: Long = 0) {
+        if (store.offReason() != null) return
+        val wait = maxOf(delay, lastCheck + CHECK_GAP_MS - SystemClock.uptimeMillis(), 0)
+        main.removeCallbacks(check)
+        main.postDelayed(check, wait)
+    }
+
+    private fun check() {
+        lastCheck = SystemClock.uptimeMillis()
+        if (RedActivity.isShowing || store.offReason() != null || CallWatcher.isCallActive(this)) return
+        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return
+        if (getSystemService(PowerManager::class.java)?.isInteractive != true) return
+        val root = rootInActiveWindow
+        if (root == null) {
+            // Happens for a moment while an app opens.
+            if (retries++ < 4) queueCheck(300)
+            return
+        }
+        retries = 0
+        Targets.match(root, screen())?.let { open(it) }
+    }
+
+    private fun open(match: Targets.Match) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastOpen < OPEN_GAP_MS) return queueCheck(OPEN_GAP_MS)
+        while (opened.isNotEmpty() && now - opened.first() > 20_000) opened.removeFirst()
+        if (opened.size >= 8) {
+            opened.clear()
+            return store.trouble("המסך נפתח שוב ושוב")
+        }
+        opened += now
+        lastOpen = now
+        store.log("מסך אדום: ${match.kind} (${match.how})")
+        startActivity(
+            Intent(this, RedActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+                .putExtra(RedActivity.KIND, match.kind.name),
+        )
+        main.postDelayed({
+            if (RedActivity.lastShown < now) store.log("המסך האדום לא נפתח (אנדרואיד לא הרשה)")
+        }, 3000)
+    }
+
+    private fun onCallChange() {
+        if (CallWatcher.isCallActive(this)) RedActivity.close("שיחה") else queueCheck(1500)
+    }
+
+    /** While the red screen is up: only notifications, to spot a call. Otherwise: only the target apps. */
+    private fun listenTo(redScreenOpen: Boolean) {
+        val info = serviceInfo ?: return
+        if (redScreenOpen) {
+            info.eventTypes = AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+            info.packageNames = null
+        } else {
+            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            info.packageNames = Targets.ALL.toTypedArray()
+        }
+        serviceInfo = info
+    }
+
+    private fun screen(): Rect {
+        val wm = getSystemService(WindowManager::class.java)
+        if (Build.VERSION.SDK_INT >= 30) return wm.maximumWindowMetrics.bounds
+        @Suppress("DEPRECATION")
+        val p = Point().also { wm.defaultDisplay.getRealSize(it) }
+        return Rect(0, 0, p.x, p.y)
+    }
+
+    /** A mistake here must never reach the user: note it and carry on without a red screen. */
+    private inline fun safely(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            Store(this).log("שגיאה ${e.javaClass.simpleName} ${e.stackTrace.firstOrNull()}")
+        }
+    }
+
+    companion object {
+        private const val CHECK_GAP_MS = 400L
+        private const val OPEN_GAP_MS = 1500L
+
+        private var instance: WatchService? = null
+        val isRunning get() = instance != null
+
+        fun onRedShown() {
+            instance?.run { safely { listenTo(redScreenOpen = true) } }
+        }
+
+        fun onRedGone() {
+            instance?.run {
+                safely {
+                    listenTo(redScreenOpen = false)
+                    queueCheck(700)
+                }
+            }
+        }
+
+        /** The user changed something (switched on, allowed calls). */
+        fun refresh() {
+            instance?.run {
+                safely {
+                    calls?.start()
+                    queueCheck(300)
+                }
+            }
+        }
+
+        /** Looks again when a pause runs out, in case Shorts or TikTok is still open. */
+        fun checkAt(time: Long) {
+            instance?.run {
+                main.postDelayed({ safely { queueCheck() } }, maxOf(0, time - System.currentTimeMillis()) + 500)
+            }
+        }
+    }
+}

@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Goes over the seven rules on an emulator, with stand-ins for TikTok, YouTube, WhatsApp and the store.
+
+Usage: run.py APP_APK TESTAPPS_DIR OUT_DIR
+Prints one line per check and exits with 1 if any failed.
+"""
+import glob
+import os
+import re
+import subprocess
+import sys
+import time
+
+APP = "com.zombieplay.redscreen"
+RED = f"{APP}/.RedActivity"
+TIKTOK, YOUTUBE, WHATSAPP, STORE = "com.zhiliaoapp.musically", "com.google.android.youtube", "com.whatsapp", "com.android.vending"
+SERVICE = f"{APP}/{APP}.WatchService"
+apk, testapps, out = sys.argv[1:4]
+os.makedirs(out, exist_ok=True)
+results = []
+
+
+def adb(*args, check=False, binary=False):
+    r = subprocess.run(["adb", *args], capture_output=True, timeout=90)
+    if check and r.returncode:
+        raise RuntimeError(f"adb {args}: {r.stdout!r} {r.stderr!r}")
+    return r.stdout if binary else (r.stdout + r.stderr).decode("utf8", "replace")
+
+
+def sh(cmd):
+    return adb("shell", cmd)
+
+
+def top():
+    """The activity in front, as package/.Class."""
+    m = re.search(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)[=:].*? u\d+ (\S+)", sh("dumpsys activity activities"))
+    return m.group(1).rstrip("}") if m else ""
+
+
+def wait(cond, secs, step=0.15):
+    """Seconds until cond() is true, or None."""
+    start = time.time()
+    while time.time() - start < secs:
+        if cond():
+            return time.time() - start
+        time.sleep(step)
+    return None
+
+
+def red():
+    return top() == RED
+
+
+def shot(name):
+    with open(f"{out}/{name}.png", "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p", binary=True))
+
+
+def cmd(name, arg=""):
+    """Sets the state through the debug receiver and returns the state afterwards."""
+    nonce = str(time.time_ns())
+    q = arg.replace("'", "")
+    sh(f"am broadcast -n {APP}/.DebugReceiver --es cmd {name} --es arg '{q}' --es nonce {nonce}")
+    for _ in range(40):
+        for line in sh("logcat -d -s RedState:I").splitlines():
+            if nonce in line:
+                return line
+        time.sleep(0.25)
+    return ""
+
+
+def home():
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(1.2)
+
+
+def launch(pkg, mode="main"):
+    return sh(f"am start -n {pkg}/com.zombieplay.fakeapps.FakeActivity --es mode {mode}")
+
+
+def views(component):
+    """Centre of every view with an id, from the activity's own view dump."""
+    found, stack = {}, []
+    for line in sh(f"dumpsys activity {component}").splitlines():
+        m = re.match(r"(\s*)\S+\{\S+ (\S)\S* \S+ (-?\d+),(-?\d+)-(-?\d+),(-?\d+)(?: #\S+ (\S+?))?(?: .*)?\}", line)
+        if not m:
+            continue
+        depth, x0, y0, x1, y1 = len(m[1]), *map(int, m.groups()[2:6])
+        while stack and stack[-1][0] >= depth:
+            stack.pop()
+        px, py = stack[-1][1:] if stack else (0, 0)
+        stack.append((depth, px + x0, py + y0))
+        name = (m[7] or "").split("/")[-1]
+        if name:
+            found.setdefault(name, []).append((px + (x0 + x1) // 2, py + (y0 + y1) // 2))
+    return found
+
+
+def tap(component, view, nth=0):
+    at = views(component).get(view)
+    if not at:
+        return False
+    x, y = at[nth]
+    sh(f"input tap {x} {y}")
+    return True
+
+
+def check(name, ok, note=""):
+    results.append((name, bool(ok)))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}  {note}", flush=True)
+    if not ok:
+        print(f"      front: {top()}")
+        shot("fail-" + re.sub(r"\W+", "-", name)[:40])
+
+
+def open_red(pkg=TIKTOK, mode="main"):
+    """From the home screen into a target app, until the red screen is up."""
+    home()
+    launch(pkg, mode)
+    t = wait(red, 12)
+    time.sleep(0.8)
+    return t
+
+
+def settle():
+    adb("emu", "gsm", "cancel", "5551234")
+    sh(f"am broadcast -n {WHATSAPP}/com.zombieplay.fakeapps.FakeNotifier --es kind clear")
+
+
+# --- setup ---
+sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global heads_up_notifications_enabled 1")
+for f in [apk, *glob.glob(f"{testapps}/**/*.apk", recursive=True)]:
+    print(os.path.basename(f), adb("install", "-r", "-g", f).strip().splitlines()[-1])
+sdk = int(sh("getprop ro.build.version.sdk"))
+print("Android API", sdk)
+sh(f"settings put secure enabled_accessibility_services {SERVICE}; settings put secure accessibility_enabled 1")
+launch(WHATSAPP)
+time.sleep(3)
+state = cmd("reset")
+check("service is running", "running=true" in state, state)
+zen_before = sh("settings get global zen_mode").strip()
+sound_before = sh("dumpsys audio | grep -m1 -i 'ringer mode (external)\\|mode (external)'").strip()
+
+# --- 1: only Shorts and TikTok ---
+check("1 TikTok opens the red screen", (t := open_red(TIKTOK)) is not None, f"{t}")
+shot("red-no-task")
+check("1 Shorts open the red screen", (t := open_red(YOUTUBE, "shorts")) is not None, f"{t}")
+check("1 Shorts under a new view name", open_red(YOUTUBE, "shorts_renamed") is not None)
+check("1 TikTok's store page opens the red screen", open_red(STORE, "store_tiktok") is not None)
+for pkg, mode, name in [
+    (YOUTUBE, "video", "an ordinary YouTube video"),
+    (STORE, "store_other", "another app's store page"),
+    (WHATSAPP, "chat", "WhatsApp"),
+]:
+    home()
+    launch(pkg, mode)
+    appeared = wait(red, 6, 0.4)
+    check(f"1 {name} stays open", appeared is None and top().startswith(pkg), top())
+for action, name in [
+    ("-a android.intent.action.SENDTO -d sms:5551234", "SMS"),
+    ("-a android.media.action.STILL_IMAGE_CAMERA", "camera"),
+    ("-a android.intent.action.DIAL", "dialer"),
+    ("-a android.settings.SETTINGS", "settings"),
+]:
+    home()
+    said = sh(f"am start {action}")
+    if "unable to resolve" in said.lower() or "Error" in said:
+        print(f"SKIP  1 {name}: not on this emulator")
+        continue
+    appeared = wait(red, 4, 0.4)
+    check(f"1 {name} stays open", appeared is None, top())
+home()
+launch(YOUTUBE, "video")
+time.sleep(3)
+launch(YOUTUBE, "shorts")
+check("1 moving from a video to Shorts", wait(red, 8) is not None)
+
+# --- 2: an incoming call ---
+for permission in ["grant", "revoke"]:
+    label = "" if permission == "grant" else " (without the calls permission)"
+    if permission == "revoke":
+        # Revoking restarts the app; give the service time to come back.
+        sh(f"pm revoke {APP} android.permission.READ_PHONE_STATE")
+        time.sleep(6)
+        cmd("reset")
+    assert open_red(YOUTUBE, "shorts") is not None, "no red screen before the call"
+    start = time.time()
+    adb("emu", "gsm", "call", "5551234")
+    gone = wait(lambda: not red(), 10, 0.05)
+    took = time.time() - start
+    time.sleep(1.5)
+    shot(f"call{'' if permission == 'grant' else '-no-permission'}")
+    ringing = re.search(r"mCallState=1", sh("dumpsys telephony.registry"))
+    check(f"2 call closes the red screen{label}", gone is not None, f"{took:.1f}s")
+    check(f"2 the phone is still ringing{label}", ringing)
+    check(f"2 no red screen while it rings{label}", wait(red, 5, 0.4) is None)
+    adb("emu", "gsm", "accept", "5551234")
+    time.sleep(1)
+    launch(YOUTUBE, "shorts")
+    check(f"2 no red screen during the call{label}", wait(red, 5, 0.4) is None)
+    adb("emu", "gsm", "cancel", "5551234")
+    launch(YOUTUBE, "shorts")
+    check(f"2 back after the call{label}", wait(red, 15) is not None)
+sh(f"pm grant {APP} android.permission.READ_PHONE_STATE")
+cmd("reset")
+assert open_red(YOUTUBE, "shorts") is not None
+sh(f"am broadcast -n {WHATSAPP}/com.zombieplay.fakeapps.FakeNotifier --es kind call")
+check("2 WhatsApp call closes the red screen", wait(lambda: not red(), 8, 0.05) is not None)
+time.sleep(0.8)
+shot("whatsapp-call")
+check("2 WhatsApp call notification is still there", "Incoming WhatsApp call" in sh("dumpsys notification --noredact"))
+settle()
+sh(f"am force-stop {WHATSAPP}")
+time.sleep(46)  # a call notification counts as ringing for 45 seconds
+
+# --- 3: notifications ---
+launch(WHATSAPP)
+time.sleep(1)
+cmd("task", "Edit the video|Cut the intro|Add sound")
+assert open_red(YOUTUBE, "shorts") is not None
+sh(f"am broadcast -n {WHATSAPP}/com.zombieplay.fakeapps.FakeNotifier --es kind message")
+time.sleep(1.5)
+shot("whatsapp-message")
+dump = sh("dumpsys notification --noredact")
+check("3 WhatsApp message arrives over the red screen", "WhatsApp message" in dump and red())
+adb("emu", "sms", "send", "5551234", "hello from sms")
+time.sleep(3)
+shot("sms")
+dump = sh("dumpsys notification --noredact")
+check("3 SMS arrives too", "hello from sms" in dump or "5551234" in dump or "555-1234" in dump)
+check("3 the WhatsApp message was not removed", "WhatsApp message" in dump)
+check("3 Do Not Disturb untouched", sh("settings get global zen_mode").strip() == zen_before, zen_before)
+check("3 sound mode untouched", sh("dumpsys audio | grep -m1 -i 'ringer mode (external)\\|mode (external)'").strip() == sound_before, sound_before)
+asked = re.search(r"requested permissions:\n(.*?)install permissions:", sh(f"dumpsys package {APP}"), re.S)
+asked = re.findall(r"android\.permission\.\w+", asked.group(1)) if asked else ["?"]
+check("3 no permission that could mute or hide", set(asked) == {"android.permission.READ_PHONE_STATE"}, str(asked))
+launch(WHATSAPP, "chat")
+check("3 WhatsApp opens over the red screen", wait(lambda: top().startswith(WHATSAPP), 5) is not None and wait(red, 4, 0.4) is None)
+
+# --- 6: leaving in the middle ---
+cmd("task", "Edit the video|Cut the intro|Add sound")
+assert open_red(YOUTUBE, "shorts") is not None
+x, y = views(RED)["steps"][0]
+sh(f"input tap {x} {y - 40}")  # the box holds two rows; this is inside the upper one
+time.sleep(0.8)
+shot("red-task")
+state = cmd("state")
+check("6 ticking a step is saved at once", "false:x-" in state, state)
+check("6 'exit' leaves", tap(RED, "exit") and wait(lambda: not red(), 5) is not None)
+time.sleep(1)
+check("6 'exit' goes to the home screen", not top().startswith((YOUTUBE, APP)), top())
+assert open_red(YOUTUBE, "shorts") is not None
+check("6 the task is where it was", "false:x-" in cmd("state"))
+shot("red-task-resumed")
+sh("input keyevent KEYCODE_BACK")
+check("6 the back key leaves too", wait(lambda: not red(), 5) is not None and wait(red, 4, 0.4) is None, top())
+assert open_red(YOUTUBE, "shorts") is not None
+sh("input keyevent KEYCODE_HOME")
+check("6 the home key leaves too", wait(lambda: not red(), 5) is not None and wait(red, 4, 0.4) is None, top())
+check("6 no penalty", "off=null" in (s := cmd("state")) and "false:x-" in s, s)
+
+# --- 4: something important ---
+assert open_red(YOUTUBE, "shorts") is not None
+size = tuple(map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1]))
+for name, setting in [
+    ("normal", "true"),
+    ("largest text", "settings put system font_scale 2.0"),
+    ("lying down", "settings put system accelerometer_rotation 0; settings put system user_rotation 1"),
+]:
+    sh(setting)
+    time.sleep(2.5)
+    if not red():
+        launch(YOUTUBE, "shorts")
+        wait(red, 8)
+        time.sleep(1)
+    w, h = size if name != "lying down" else size[::-1]
+    at = views(RED).get("important", [(-1, -1)])[0]
+    check(f"4 'something important' in view, {name}", 0 < at[0] < w and 0 < at[1] < h, f"{at} in {w}x{h}")
+    shot("red-" + name.replace(" ", "-"))
+sh("settings put system font_scale 1.0; settings put system user_rotation 0")
+time.sleep(2.5)
+if not red():
+    open_red(YOUTUBE, "shorts")
+check("4 one tap closes it", tap(RED, "important") and wait(lambda: not red(), 5) is not None)
+time.sleep(1)
+check("4 straight back to Shorts, no questions", top().startswith(YOUTUBE), top())
+state = cmd("state")
+check("4 paused for an hour", "off=IMPORTANT" in state and "important=60" in state, state)
+home()
+launch(TIKTOK)
+check("4 everything is paused", wait(red, 6, 0.4) is None)
+cmd("important_ends")
+check("4 back when the hour is over", wait(red, 12) is not None)
+
+# --- 5: army mode and regular hours ---
+cmd("reset")
+home()
+sh(f"am start -n {APP}/.MainActivity")
+time.sleep(2)
+shot("main")
+check("5 the army button switches it off", tap(f"{APP}/.MainActivity", "army") and wait(lambda: "off=ARMY" in cmd("state"), 6) is not None)
+time.sleep(0.5)
+shot("main-army")
+home()
+launch(TIKTOK)
+check("5 off in army mode", wait(red, 6, 0.4) is None)
+home()
+sh(f"am start -n {APP}/.MainActivity")
+time.sleep(2)
+check("5 the army button switches it back on", tap(f"{APP}/.MainActivity", "army") and wait(lambda: "off=null" in cmd("state"), 6) is not None)
+check("5 works again", open_red(TIKTOK) is not None)
+cmd("hours_now")
+home()
+launch(TIKTOK)
+check("5 off during regular hours", wait(red, 6, 0.4) is None)
+cmd("hours_other")
+check("5 on outside those hours", open_red(TIKTOK) is not None)
+
+# --- 7: crash and hang ---
+for how in ["crash", "hang"]:
+    cmd("reset")
+    cmd("self_test", how)
+    assert open_red(TIKTOK) is not None, f"no red screen before the {how}"
+    gone = wait(lambda: not red(), 15)
+    check(f"7 {how}: the red screen goes away by itself", gone is not None, f"{gone}")
+    time.sleep(2)
+    shot(how)
+    sh("input keyevent KEYCODE_BACK")
+    home()
+    launch(WHATSAPP, "chat")
+    check(f"7 {how}: the phone is usable", wait(lambda: top().startswith(WHATSAPP), 6) is not None)
+    launch(TIKTOK)
+    check(f"7 {how}: the red screen stays away", wait(red, 8, 0.4) is None)
+    back = wait(lambda: "off=TROUBLE" in cmd("state"), 5)
+    check(f"7 {how}: switched itself off for now", back is not None)
+    ok = wait(lambda: "running=true" in cmd("resume"), 60, 2)
+    check(f"7 {how}: comes back when asked to", ok is not None and open_red(TIKTOK) is not None)
+
+# --- screens for a look ---
+adb("root")  # this screen is not open to other apps, so only root can start it from here
+adb("wait-for-device")
+time.sleep(2)
+sh(f"am start -n {APP}/.ChecklistActivity")
+time.sleep(2)
+shot("checklist")
+failed = [n for n, ok in results if not ok]
+print(f"\n{len(results) - len(failed)} of {len(results)} passed on API {sdk}")
+for n in failed:
+    print("  failed:", n)
+sys.exit(bool(failed))
