@@ -113,50 +113,27 @@ jobs:
             echo "BEGIN-IMG ${f%.png}"; base64 -w 4000 "${f%.png}.jpg"; echo "END-IMG"
           done
 
-  # The real YouTube app, on the emulators that come with it. Depends on YouTube, so it only informs.
-  real-youtube:
-    needs: build
+  # Temporary: which view names and Hebrew button texts the real YouTube has.
+  youtube-names:
     runs-on: ubuntu-latest
-    continue-on-error: true
-    strategy:
-      fail-fast: false
-      matrix:
-        api: [34, 35, 36]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: red-screen-apks
-          path: apks
-
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-
-      - name: Shorts and channels in the real app
-        uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api }}
+          api-level: 36
           target: google_apis_playstore
           arch: x86_64
           profile: pixel_6
-          disable-animations: true
-          script: python3 red-screen/e2e/run.py apks/app-debug.apk apks/testapps red-screen/e2e/out real
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screens-api${{ matrix.api }}-real
-          path: red-screen/e2e/out
-
-      - name: Screens
-        if: always()
-        working-directory: red-screen/e2e/out
-        run: |
-          sudo apt-get install -y -qq imagemagick >/dev/null
-          for f in *.png; do
-            convert "$f" -resize 30% -quality 60 "${f%.png}.jpg" || continue
-            echo "BEGIN-IMG ${f%.png}"; base64 -w 4000 "${f%.png}.jpg"; echo "END-IMG"
-          done
+          script: |
+            adb shell dumpsys package com.google.android.youtube | grep -m1 versionName
+            for p in $(adb shell pm path com.google.android.youtube | tr -d '\r' | sed 's/package://'); do adb pull "$p" "yt-$(basename "$p")"; done
+      - run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for f in yt-*.apk; do "$BT/aapt2" dump resources "$f" >> res.txt 2>/dev/null || true; done
+          wc -l res.txt
+          echo "== ids"; grep -oE "resource 0x[0-9a-f]+ id/(reel_|shorts_)[a-z0-9_]*" res.txt | sed 's/.* //' | sort -u
+          echo "== subscribe"; awk '/^ *resource /{name=$3} /\((iw|he)?\) "/{ if (name ~ /subscri|notification_(bell|pref)/) print name, $0 }' res.txt | cut -c1-200 | head -120

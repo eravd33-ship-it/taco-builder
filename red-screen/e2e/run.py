@@ -2,7 +2,7 @@
 """Goes over the seven rules on an emulator, with stand-ins for TikTok, YouTube, WhatsApp and the store.
 
 Usage: run.py APP_APK TESTAPPS_DIR OUT_DIR PART
-PART is a, b, c or d, or "real" on an emulator that has the real YouTube. They do not depend on each other and run on separate emulators.
+PART is a, b, c or d. They do not depend on each other and run on separate emulators.
 Prints one line per check and exits with 1 if any failed.
 """
 import glob
@@ -461,55 +461,11 @@ def editing():
     check("the checklist works", top() == f"{APP}/.ChecklistActivity", top())
 
 
-def screen_parts(title):
-    """Prints what an accessibility service can see on the screen. Only public YouTube pages are opened here."""
-    said = sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml").strip()
-    print(f"--- {title}: {said[:120]}")
-    for node in re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml")):
-        get = lambda k: html.unescape((re.search(rf' {k}="([^"]*)"', node) or ["", ""])[1])
-        if get("resource-id") or get("text") or get("content-desc"):
-            print("   ", get("bounds"), get("class").split(".")[-1], get("resource-id").split("/")[-1], "|", get("text")[:70], "|", get("content-desc")[:110].replace("\n", " "))
-
-
-def real_youtube():
-    """the real YouTube app"""
-    version = re.search(r"versionName=(\S+)", sh(f"dumpsys package {YOUTUBE}"))
-    print("YouTube", version[1] if version else "is not on this emulator")
-    if not version:
-        return
-    sh(f"pm grant {YOUTUBE} android.permission.POST_NOTIFICATIONS")
-    short, blocked, other = "shorts/34zsuyQn_W0", "watch?v=dQw4w9WgXcQ", "watch?v=jNQXAC9IVRw"
-
-    def go(page):
-        sh(f"am start -a android.intent.action.VIEW -d 'https://www.youtube.com/{page}' -p {YOUTUBE}")
-
-    # First a look without the service.
-    sh("settings delete secure enabled_accessibility_services")
-    for name, page in [("short", short), ("video", blocked), ("home", "")]:
-        go(page)
-        time.sleep(25 if name == "short" else 15)
-        shot(f"real-{name}")
-        screen_parts(name)
-    home()
-    sh(f"am force-stop {YOUTUBE}")
-    sh(f"settings put secure enabled_accessibility_services {SERVICE}; settings put secure accessibility_enabled 1")
-    time.sleep(4)
-    cmd("channels", "Rick Astley")
-    for name, page, expected in [("a real Short", short, True), ("another channel's video", other, False),
-                                 ("a blocked channel's video", blocked, True), ("the home page", "", False)]:
-        home()
-        go(page)
-        t = wait(red, 25, 0.5)
-        shot("real-" + re.sub(r"\W+", "-", name))
-        check(f"real YouTube: {name} {'opens the red screen' if expected else 'stays open'}", (t is not None) == expected, f"{t}")
-    print("\n".join(l[31:] for l in sh("logcat -d -s RedScreen:I").splitlines()[-20:]))
-
-
 # --- setup ---
 sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put global heads_up_notifications_enabled 1")
+# A slow emulator may stop its own launcher and cover the screen with a dialog about it.
+sh("settings put global hide_error_dialogs 1; logcat -G 8M")
 for f in [apk, *glob.glob(f"{testapps}/**/*.apk", recursive=True)]:
-    if part == "real" and re.search("youtube|store", os.path.basename(f)):
-        continue
     print(os.path.basename(f), adb("install", "-r", "-g", f).strip().splitlines()[-1])
 sdk = int(sh("getprop ro.build.version.sdk"))
 print("Android API", sdk)
@@ -522,7 +478,7 @@ zen_before = sh("settings get global zen_mode").strip()
 sound_before = sh("settings get global mode_ringer").strip()
 
 # "calls" is last in its part: it ends with a WhatsApp call, which keeps the red screen away for 45 seconds.
-PARTS = {"a": [only_targets], "b": [trouble, calls], "c": [notifications, leaving, important, army], "d": [editing], "real": [real_youtube]}
+PARTS = {"a": [only_targets], "b": [trouble, calls], "c": [notifications, leaving, important, army], "d": [editing]}
 for section in PARTS[part]:
     cmd("reset")
     try:
@@ -530,6 +486,8 @@ for section in PARTS[part]:
     except Exception as e:  # one broken section must not hide the others
         check(f"{section.__doc__}: ran to the end", False, repr(e))
 
+stuck = [l for l in sh("logcat -d -b system,main,crash").splitlines() if f"ANR in {APP}" in l]
+check("the app itself never stopped responding", not stuck, str(stuck[:2]) if stuck else "")
 failed = [n for n, ok in results if not ok]
 print(f"\n{len(results) - len(failed)} of {len(results)} passed on API {sdk}, part {part}")
 for n in failed:

@@ -79,6 +79,9 @@ class CallWatcher(private val ctx: Context, private val onChange: () -> Unit) {
 
         private var notifiedAt = -1L
 
+        /** The audio mode showed a call the last time it was checked. */
+        private var heard = false
+
         fun hasPermission(ctx: Context) =
             ctx.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
 
@@ -90,7 +93,15 @@ class CallWatcher(private val ctx: Context, private val onChange: () -> Unit) {
         @SuppressLint("MissingPermission")
         fun isCallActive(ctx: Context): Boolean {
             val mode = ctx.getSystemService(AudioManager::class.java)?.mode ?: AudioManager.MODE_NORMAL
-            if (mode > AudioManager.MODE_NORMAL) return true
+            if (mode > AudioManager.MODE_NORMAL) {
+                heard = true
+                return true
+            }
+            if (heard) {
+                // The sound of the call is over, so its notification no longer counts as ringing.
+                heard = false
+                notifiedAt = -1
+            }
             if (notifiedAt >= 0 && SystemClock.elapsedRealtime() - notifiedAt < NOTIFIED_MS) return true
             if (!hasPermission(ctx)) return false
             return try {
