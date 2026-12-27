@@ -138,18 +138,30 @@ def rotate(to):
     return False
 
 
-def press(text, tries=6, scroll=True):
+def find(text):
+    """Where a text is on the screen, or None. Also what uiautomator said."""
+    said = sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml").strip()
+    for node in re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml")):
+        label = re.search(r' text="([^"]*)"', node)
+        if label and html.unescape(label[1]) == text:
+            x0, y0, x1, y1 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+            return ((x0 + x1) // 2, (y0 + y1) // 2), said
+    return None, said
+
+
+def press(text, tries=8, scroll=True):
     """Taps something by its text, like a person would, scrolling down to it if needed."""
+    height = int(re.findall(r"\d+x(\d+)", sh("wm size"))[-1])
+    last = None
     for _ in range(tries):
-        said = sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml").strip()
-        for node in re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml")):
-            label = re.search(r' text="([^"]*)"', node)
-            if label and html.unescape(label[1]) == text:
-                x0, y0, x1, y1 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
-                sh(f"input tap {(x0 + x1) // 2} {(y0 + y1) // 2}")
-                time.sleep(1)
-                return True
-        if scroll:
+        at, said = find(text)
+        # Only once it stopped moving, and not at the bottom edge, where the tap would hit the Home button.
+        if at and at == last:
+            sh(f"input tap {at[0]} {at[1]}")
+            time.sleep(1)
+            return True
+        last = at if at and (not scroll or at[1] < height * 0.85) else None
+        if scroll and not last:
             sh("input swipe 24 1500 24 900 300")  # in the margin, where a slow emulator cannot take it for a tap
         time.sleep(1)
     print(f"      not on the screen: {text} ({said[:160]})")
