@@ -141,7 +141,7 @@ def rotate(to):
 def press(text, tries=6, scroll=True):
     """Taps something by its text, like a person would, scrolling down to it if needed."""
     for _ in range(tries):
-        sh("uiautomator dump /sdcard/ui.xml")
+        said = sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml").strip()
         for node in re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml")):
             label = re.search(r' text="([^"]*)"', node)
             if label and html.unescape(label[1]) == text:
@@ -152,7 +152,7 @@ def press(text, tries=6, scroll=True):
         if scroll:
             sh("input swipe 540 1500 540 900 300")
         time.sleep(1)
-    print(f"      not on the screen: {text}")
+    print(f"      not on the screen: {text} ({said[:160]})")
     return False
 
 
@@ -414,6 +414,10 @@ def editing():
     """the app's own screens, used by hand"""
     main = f"am start -n {APP}/.MainActivity"
     sh(main)
+    time.sleep(2)
+    print("      with the service on:", sh("uiautomator dump /sdcard/ui.xml").strip()[:200])
+    # uiautomator and accessibility services do not get along, and this part does not need the service.
+    sh("settings delete secure enabled_accessibility_services")
     time.sleep(2)
     press("חסום ערוץ")
     sh("input text MrBeast")
