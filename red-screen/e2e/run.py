@@ -142,11 +142,12 @@ def find(text):
     """Where a text is on the screen, or None. Also what uiautomator said."""
     said = sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml").strip()
     xml = sh("cat /sdcard/ui.xml")
-    if "System UI isn't responding" in html.unescape(xml) and text != "Wait":
-        # The emulator's own System UI, never the app: that one is checked at the end.
-        print("      the emulator's System UI is stuck, pressing Wait")
+    stuck = re.search(r"text=\"([^\"]*) (?:isn't|keeps) (?:responding|stopping)", html.unescape(xml))
+    if stuck and stuck[1] != "מסך אדום" and text != "Wait":
+        # A part of the slow emulator itself, such as its launcher. If it were the app, the checks must fail.
+        print(f"      the emulator's {stuck[1]} is stuck, pressing Wait")
         press("Wait", tries=3, scroll=False)
-        return None, "System UI was stuck"
+        return None, f"{stuck[1]} was stuck"
     for node in re.findall(r"<node [^>]*>", xml):
         label = re.search(r' text="([^"]*)"', node)
         if label and html.unescape(label[1]) == text:
