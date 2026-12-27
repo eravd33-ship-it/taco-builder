@@ -123,6 +123,12 @@ def open_red(pkg=TIKTOK, mode="main"):
     return t
 
 
+def sms_arrives(text):
+    """Sends an SMS and waits for its notification."""
+    adb("emu", "sms", "send", "5557777", text)
+    return wait(lambda: text in sh("dumpsys notification --noredact"), 15, 0.7) is not None
+
+
 def settle():
     adb("emu", "gsm", "cancel", "5551234")
     sh(f"am broadcast -n {WHATSAPP}/com.zombieplay.fakeapps.FakeNotifier --es kind clear")
@@ -222,8 +228,12 @@ def calls():
 
 def notifications():
     """3: notifications"""
-    sh("am start -a android.intent.action.SENDTO -d sms:5551234")  # a new messaging app needs opening once
+    # First without the red screen, to know what this emulator's messaging app does by itself.
+    sh("pm grant com.android.messaging android.permission.POST_NOTIFICATIONS")
+    sh("am start -a android.intent.action.SENDTO -d sms:5551234")
     time.sleep(3)
+    home()
+    sms_works = sms_arrives("first sms")
     launch(WHATSAPP)
     time.sleep(1)
     cmd("task", "Edit the video|Cut the intro|Add sound")
@@ -233,11 +243,12 @@ def notifications():
     shot("whatsapp-message")
     dump = sh("dumpsys notification --noredact")
     check("3 WhatsApp message arrives over the red screen", "WhatsApp message" in dump and red())
-    adb("emu", "sms", "send", "5551234", "hello from sms")
-    sms = wait(lambda: re.search("hello from sms|5551234|555-1234", sh("dumpsys notification --noredact")), 20, 1)
-    shot("sms")
+    if sms_works:
+        check("3 SMS arrives too", sms_arrives("second sms") and red())
+        shot("sms")
+    else:
+        print("SKIP  3 SMS notification: this emulator's messaging app shows none, with or without the red screen")
     dump = sh("dumpsys notification --noredact")
-    check("3 SMS arrives too", sms is not None and red(), f"{sms}")
     check("3 the WhatsApp message was not removed", "WhatsApp message" in dump)
     check("3 Do Not Disturb untouched", sh("settings get global zen_mode").strip() == zen_before, zen_before)
     check("3 sound mode untouched", sh("settings get global mode_ringer").strip() == sound_before, sound_before)
@@ -279,7 +290,7 @@ def important():
     for name, setting in [
         ("normal", "true"),
         ("largest text", "settings put system font_scale 2.0"),
-        ("lying down", "settings put system font_scale 1.0; settings put system accelerometer_rotation 0; settings put system user_rotation 1"),
+        ("lying down", "settings put system font_scale 1.0; settings put system accelerometer_rotation 0; settings put system user_rotation 1; wm user-rotation lock 1; wm set-user-rotation lock 1"),
     ]:
         sh(setting)
         time.sleep(1.5)
@@ -291,7 +302,7 @@ def important():
         at = views(RED).get("important", [(-1, -1)])[0]
         check(f"4 'something important' in view, {name}", 0 < at[0] < w and 0 < at[1] < h, f"{at} in {w}x{h}")
         shot("red-" + name.replace(" ", "-"))
-    sh("settings put system font_scale 1.0; settings put system user_rotation 0")
+    sh("settings put system font_scale 1.0; settings put system user_rotation 0; wm user-rotation lock 0; wm set-user-rotation lock 0")
     time.sleep(2.5)
     if not red():
         open_red(YOUTUBE, "shorts")
