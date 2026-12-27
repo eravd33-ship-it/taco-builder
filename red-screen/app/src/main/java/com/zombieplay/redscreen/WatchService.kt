@@ -15,7 +15,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * Notices Shorts, TikTok and the blocked channels and opens the red screen. It never taps, closes or changes anything in
+ * Notices Shorts, TikTok and the blocked channels, counts the hour of Shorts, and opens the red screen. It never taps, closes or changes anything in
  * other apps, and whenever it is not sure it does nothing.
  */
 class WatchService : AccessibilityService() {
@@ -26,6 +26,12 @@ class WatchService : AccessibilityService() {
     private var gap = CHECK_GAP_MS
     private var lastOpen = -OPEN_GAP_MS
     private var retries = 0
+
+    /** When Shorts were last seen in front, or 0 if something else is there now. In uptime. */
+    private var watchedAt = 0L
+
+    /** Time watched that is not on disk yet. */
+    private var unsaved = 0L
     private val opened = ArrayDeque<Long>()
     private val check = Runnable { safely { check() } }
 
@@ -65,7 +71,7 @@ class WatchService : AccessibilityService() {
 
     /** At most one check every [gap], and always one after the last event. */
     private fun queueCheck(delay: Long = 0) {
-        if (store.offReason() != null) return
+        if (store.offReason(shorts = true) != null) return
         val wait = maxOf(delay, lastCheck + gap - SystemClock.uptimeMillis(), 0)
         main.removeCallbacks(check)
         main.postDelayed(check, wait)
@@ -73,21 +79,53 @@ class WatchService : AccessibilityService() {
 
     private fun check() {
         lastCheck = SystemClock.uptimeMillis()
-        if (RedActivity.isShowing || store.offReason() != null || CallWatcher.isCallActive(this)) return
-        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return
-        if (getSystemService(PowerManager::class.java)?.isInteractive != true) return
+        val before = watchedAt
+        watchedAt = 0
+        val match = look()
+        if (match?.kind == Targets.Kind.SHORTS && !store.shortsBlocked) {
+            if (before > 0) unsaved += (lastCheck - before).coerceAtMost(2 * WATCH_TICK_MS)
+            if (unsaved >= minOf(SAVE_EVERY_MS, ShortsRule.left(store.shorts, System.currentTimeMillis()))) saveWatched()
+            if (!store.shortsBlocked) {
+                watchedAt = lastCheck
+                gap = maxOf(gap, WATCH_GAP_MS)
+                return queueCheck(WATCH_TICK_MS)
+            }
+        }
+        saveWatched()
+        if (match != null) open(match)
+    }
+
+    private fun saveWatched() {
+        if (unsaved == 0L) return
+        val was = store.shortsBlocked
+        store.shorts = ShortsRule.watched(store.shorts, System.currentTimeMillis(), unsaved)
+        unsaved = 0
+        if (!was && store.shortsBlocked) store.log("נגמרה השעה של שורטס, מתחילה הפסקה של 6 שעות")
+    }
+
+    /** What is in front, if the red screen may stop it now. */
+    private fun look(): Targets.Match? {
+        if (RedActivity.isShowing || store.offReason(shorts = true) != null || CallWatcher.isCallActive(this)) return null
+        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return null
+        if (getSystemService(PowerManager::class.java)?.isInteractive != true) return null
         val root = rootInActiveWindow
         if (root == null) {
             // Happens for a moment while an app opens.
             if (retries++ < 4) queueCheck(300)
-            return
+            return null
         }
         retries = 0
         val match = Targets.match(root, screen(), store.channels)
         // Reading a big screen takes time, also from the app being read: never spend more than a tenth on it.
         lastScanMs = SystemClock.uptimeMillis() - lastCheck
         gap = (lastScanMs * 10).coerceIn(CHECK_GAP_MS, 3000)
-        if (match != null) open(match)
+        if (match == null) return null
+        val free = store.offReason() != null // After a task. The hour of Shorts and the break go on as usual.
+        return when {
+            match.kind != Targets.Kind.SHORTS -> match.takeUnless { free }
+            match.channel == null || store.shortsBlocked || free -> match
+            else -> match.copy(kind = Targets.Kind.CHANNEL) // A blocked channel has no hour.
+        }
     }
 
     private fun open(match: Targets.Match) {
@@ -150,6 +188,11 @@ class WatchService : AccessibilityService() {
     companion object {
         private const val CHECK_GAP_MS = 400L
         private const val OPEN_GAP_MS = 1500L
+
+        /** While Shorts are watched: how soon a change is noticed, and how often to look when nothing changes. */
+        private const val WATCH_GAP_MS = 1500L
+        private const val WATCH_TICK_MS = 5000L
+        private const val SAVE_EVERY_MS = 10_000L
 
         private var instance: WatchService? = null
         val isRunning get() = instance != null

@@ -20,6 +20,10 @@ class Store(ctx: Context) {
 
     // --- on / off ---
 
+    var switchedOff: Boolean
+        get() = prefs.getBoolean("switchedOff", false)
+        set(v) = edit { putBoolean("switchedOff", v) }
+
     var army: Boolean
         get() = prefs.getBoolean("army", false)
         set(v) = edit { putBoolean("army", v) }
@@ -47,8 +51,8 @@ class Store(ctx: Context) {
             }).toString())
         }
 
-    fun offReason(): Off? = Rules.offReason(
-        Switches(army, hours, importantUntil, freeUntil, troubleUntil), System.currentTimeMillis(), LocalDateTime.now(),
+    fun offReason(shorts: Boolean = false): Off? = Rules.offReason(
+        Switches(switchedOff, army, hours, importantUntil, freeUntil, troubleUntil), System.currentTimeMillis(), LocalDateTime.now(), shorts,
     )
 
     /** Something went wrong: stay off for an hour, so the phone is never stuck behind a faulty screen. */
@@ -62,12 +66,31 @@ class Store(ctx: Context) {
         }
     }
 
-    /** Ends every temporary pause. Army mode and regular hours stay as they are. */
+    /** Ends every temporary pause. Army mode, regular hours and a break from Shorts stay as they are. */
     fun resume() = edit {
         remove("troubleUntil")
         remove("importantUntil")
         remove("freeUntil")
     }
+
+    // --- the hour of Shorts ---
+
+    var shorts: ShortsTime
+        get() = ShortsTime(prefs.getLong("shortsWatched", 0), prefs.getLong("shortsLastSeen", 0), prefs.getLong("shortsBreakUntil", 0))
+        set(v) = edit {
+            putLong("shortsWatched", v.watchedMs)
+            putLong("shortsLastSeen", v.lastSeen)
+            putLong("shortsBreakUntil", v.breakUntil)
+        }
+
+    /** For the checklist: until then Shorts are stopped at once. The hour itself is not touched. */
+    var testUntil: Long
+        get() = prefs.getLong("testUntil", 0)
+        set(v) = edit { putLong("testUntil", v) }
+
+    val testing get() = Rules.running(testUntil, System.currentTimeMillis(), Rules.TEST_MS)
+
+    val shortsBlocked get() = testing || ShortsRule.inBreak(shorts, System.currentTimeMillis())
 
     // --- blocked YouTube channels ---
 
@@ -95,8 +118,9 @@ class Store(ctx: Context) {
 
     // --- phone checklist ---
 
-    fun checkResult(id: String): String? = prefs.getString("check$id", null)
-    fun setCheckResult(id: String, v: String?) = edit { if (v == null) remove("check$id") else putString("check$id", v) }
+    /** "check2": the checks changed in 0.2, so the marks from before do not count. */
+    fun checkResult(id: String): String? = prefs.getString("check2$id", null)
+    fun setCheckResult(id: String, v: String?) = edit { if (v == null) remove("check2$id") else putString("check2$id", v) }
 
     /** "crash" or "hang": the next red screen breaks on purpose, once, to prove the phone stays usable. */
     var selfTest: String?

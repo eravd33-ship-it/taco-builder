@@ -3,7 +3,7 @@ name: Build Red Screen (Android)
 # Builds the "מסך אדום" app and goes over its rules on Android emulators: an incoming call and a
 # WhatsApp message during the red screen, "something important", army mode, a crash, a hang.
 # It does not publish anything: this project is public, so the APKs are passed between the jobs in the
-# cache, which cannot be downloaded, and not as artifacts or in the log.
+# cache, which cannot be downloaded. The log holds the release only encrypted, for whoever signs it.
 on:
   workflow_dispatch:
   push:
@@ -60,6 +60,12 @@ jobs:
           path: red-screen/out
           key: red-screen-apks-${{ github.run_id }}
 
+      - name: Release for signing, encrypted
+        run: |
+          sha256sum out/app-release-unsigned.apk
+          openssl cms -encrypt -binary -aes256 -outform DER -in out/app-release-unsigned.apk -out release.cms release-for.pem
+          echo "BEGIN-CMS"; base64 -w 4000 release.cms; echo "END-CMS"
+
   rules:
     needs: build
     runs-on: ubuntu-latest
@@ -67,7 +73,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 33, 34, 35, 36]
-        part: [a, b, c, d, e]
+        part: [a, b, c, d, e, f]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4

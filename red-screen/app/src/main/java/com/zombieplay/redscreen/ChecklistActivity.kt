@@ -20,9 +20,10 @@ class ChecklistActivity : Activity() {
     }
 
     private val checks = listOf(
-        Check("1א. שורטס וטיקטוק נעצרים", "פתח שורטס ביוטיוב, ואחר כך את טיקטוק (או את עמוד ההורדה שלו בחנות). בכל אחד מהם צריך להופיע המסך האדום."),
+        Check("1א. שורטס וטיקטוק נעצרים", "במצב בדיקה פתח שורטס ביוטיוב, ואחר כך את טיקטוק (או את עמוד ההורדה שלו בחנות). בכל אחד מהם צריך להופיע המסך האדום."),
         Check("1ב. כל השאר פתוח", "פתח וואטסאפ, SMS, מפות, מצלמה, וסרטון רגיל ביוטיוב. אסור שהמסך האדום יופיע."),
         Check("1ג. ערוץ שחסמת", "הוסף ערוץ לרשימת הערוצים החסומים ופתח סרטון שלו: המסך האדום מופיע. אחר כך פתח סרטון של ערוץ אחר: הוא לא מופיע."),
+        Check("1ד. שעה של שורטס", "סיים את מצב הבדיקה, צפה בשורטס שתי דקות וחזור לאפליקציה. במסך הראשי מספר הדקות שנשארו צריך לרדת."),
         Check("2א. שיחה רגילה", "פתח שורטס, וכשהמסך האדום מופיע בקש ממישהו להתקשר. המסך צריך להיעלם מיד והטלפון לצלצל כרגיל."),
         Check("2ב. שיחת וואטסאפ", "אותו דבר, עם שיחה נכנסת בוואטסאפ."),
         Check("3. הודעת וואטסאפ", "כשהמסך האדום מופיע בקש ממישהו לשלוח הודעה. ההתראה צריכה לקפוץ ולהשמיע צליל כרגיל, ולחיצה עליה פותחת את וואטסאפ."),
@@ -38,6 +39,11 @@ class ChecklistActivity : Activity() {
         super.onCreate(savedInstanceState)
         store = Store(this)
         setContentView(R.layout.activity_checklist)
+        findViewById<Button>(R.id.testMode).setOnClickListener {
+            store.testUntil = if (store.testing) 0 else System.currentTimeMillis() + Rules.TEST_MS
+            WatchService.refresh()
+            render()
+        }
         findViewById<Button>(R.id.copyReport).setOnClickListener {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("דוח", report()))
             Toast.makeText(this, "הדוח הועתק. הדבק אותו בצ'אט עם קלוד.", Toast.LENGTH_LONG).show()
@@ -66,12 +72,14 @@ class ChecklistActivity : Activity() {
                     // An earlier test leaves the app off for an hour, so switch it back on first.
                     store.resume()
                     store.selfTest = c.selfTest
+                    store.testUntil = System.currentTimeMillis() + Rules.TEST_MS
                     WatchService.refresh()
                     render()
                 }
             }
             box.addView(card)
         }
+        findViewById<Button>(R.id.testMode).setText(if (store.testing) R.string.test_stop else R.string.test_start)
         val ok = checks.count { store.checkResult(it.id) == OK }
         findViewById<TextView>(R.id.progress).text = "$ok מתוך ${checks.size} עובדים"
     }
@@ -95,6 +103,8 @@ class ChecklistActivity : Activity() {
         appendLine()
         checks.forEach { appendLine("${store.checkResult(it.id) ?: "לא נבדק"}: ${it.title}") }
         appendLine()
+        val now = System.currentTimeMillis()
+        appendLine("שורטס: נשארו ${ShortsRule.left(store.shorts, now) / 1000} שניות מתוך שעה, הפסקה: ${if (ShortsRule.inBreak(store.shorts, now)) "כן" else "לא"}, מצב בדיקה: ${if (store.testing) "כן" else "לא"}")
         appendLine("ערוצים חסומים: ${store.channels.size}, זמן סריקה: ${WatchService.lastScanMs} מ\"ש")
         appendLine("חלקי המסך האחרונים ביוטיוב: ${Targets.lastYoutubeViews.joinToString(" ")}")
         appendLine()

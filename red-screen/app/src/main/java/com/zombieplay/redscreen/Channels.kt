@@ -30,13 +30,14 @@ object Channels {
 
     fun blocked(seen: List<Seen>, names: List<String>, screenHeight: Int): String? {
         if (names.isEmpty()) return null
-        val all = seen.map { it.copy(text = clean(it.text)) }
+        // Shorts show the channel as "@name".
+        val all = seen.map { it.copy(text = clean(it.text).removePrefix("@")) }
         val buttons = all.filter { b ->
             b.text.length <= 120 && SUBSCRIBE.containsMatchIn(b.text) && TAB.none { b.text.startsWith(it) }
         }
         if (buttons.isEmpty()) return null
         return names.firstOrNull { name ->
-            val n = clean(name)
+            val n = clean(name).removePrefix("@")
             n.isNotEmpty() && (buttons.any { mentions(it.text, n) } || all.any { owner ->
                 isName(owner.text, n) && buttons.any { owner.middle <= it.bottom && it.middle - owner.middle <= screenHeight / 5 }
             })

@@ -2,7 +2,8 @@
 <resources>
     <!-- Red screen -->
     <string name="red_title">רגע, עצור</string>
-    <string name="red_shorts">לפני השורטס, קודם המשימה.</string>
+    <string name="red_shorts">נגמרה השעה של שורטס. הפסקה עד %1$s.</string>
+    <string name="red_test">מצב בדיקה: שורטס נעצרים מיד.</string>
     <string name="red_tiktok">לפני טיקטוק, קודם המשימה.</string>
     <string name="red_store">עמדת להוריד את טיקטוק. קודם המשימה.</string>
     <string name="red_channel">חסמת את הערוץ %1$s. קודם המשימה.</string>
@@ -20,8 +21,10 @@
 
     <!-- Main screen -->
     <string name="resume">הפעל עכשיו</string>
+    <string name="power_off">כבה את האפליקציה</string>
+    <string name="power_on">הדלק את האפליקציה</string>
     <string name="setup_title">הפעלה ראשונה</string>
-    <string name="setup_service">1. לחץ \"פתח נגישות\".\n2. היכנס ל\"אפליקציות מותקנות\" ובחר \"מסך אדום\".\n3. הפעל ואשר.\n\nאם כתוב \"הגדרה מוגבלת\" או שהמתג אפור: לחץ \"פרטי האפליקציה\", אחר כך על שלוש הנקודות למעלה, ואז \"אפשר הגדרות מוגבלות\". חזור לכאן ונסה שוב.</string>
+    <string name="setup_service">1. לחץ \"פתח נגישות\".\n2. היכנס ל\"יישומים מותקנים\" (או \"אפליקציות מותקנות\") ובחר \"מסך אדום\".\n3. הפעל ואשר.\n\nאם כתוב \"הגדרה מוגבלת\" או שהמתג אפור: לחץ \"פרטי האפליקציה\", אחר כך על שלוש הנקודות למעלה, ואז \"אפשר הגדרות מוגבלות\". חזור לכאן ונסה שוב.</string>
     <string name="open_accessibility">פתח נגישות</string>
     <string name="open_app_info">פרטי האפליקציה</string>
     <string name="setup_calls">אשר לאפליקציה לדעת שנכנסת שיחה, כדי שהמסך האדום ייעלם מיד. היא לא רואה מי מתקשר ולא מאזינה לשיחה.</string>
@@ -39,9 +42,9 @@
     <string name="channels_title">ערוצי יוטיוב שחסמתי</string>
     <string name="channels_hint">המסך האדום יופיע בסרטונים ובדף של הערוצים האלה. ערוצים אחרים נשארים פתוחים.</string>
     <string name="channel_add">חסום ערוץ</string>
-    <string name="channel_hint">שם הערוץ, בדיוק כמו שהוא כתוב מתחת לסרטון. אפשר כמה, כל ערוץ בשורה חדשה.</string>
+    <string name="channel_hint">שם הערוץ, בדיוק כמו שהוא כתוב מתחת לסרטון. אפשר כמה, כל ערוץ בשורה חדשה. כדי לעצור גם את השורטס שלו, הוסף את השם שמופיע שם עם @.</string>
     <string name="tasks_title">המשימות שלי</string>
-    <string name="tasks_hint">המשימה הראשונה ברשימה מופיעה במסך האדום. כשמסיימים אותה, הכול פתוח ל-15 דקות.</string>
+    <string name="tasks_hint">המשימה הראשונה ברשימה מופיעה במסך האדום. כשמסיימים אותה, טיקטוק והערוצים שחסמת פתוחים ל-15 דקות. הפסקה משורטס נמשכת עד הסוף.</string>
     <string name="checklist_open">בדוק את האפליקציה בטלפון</string>
     <string name="next">המשך</string>
     <string name="save">שמור</string>
@@ -49,7 +52,9 @@
     <string name="delete">מחק</string>
 
     <!-- Checklist -->
-    <string name="checklist_intro">עבור על הסעיפים לפי הסדר וסמן מה קרה. בסוף לחץ \"העתק דוח\" והדבק אותו בצ\'אט עם קלוד. בדוח אין הודעות, שמות או מספרים.</string>
+    <string name="test_start">התחל מצב בדיקה</string>
+    <string name="test_stop">סיים מצב בדיקה</string>
+    <string name="checklist_intro">קודם לחץ \"התחל מצב בדיקה\". אז שורטס נעצרים מיד ולא אחרי שעה, והשעה שלך לא נספרת.\n\nעבור על הסעיפים לפי הסדר וסמן רק מה שבאמת ניסית. בסוף לחץ \"העתק דוח\" והדבק אותו בצ\'אט עם קלוד. בדוח אין הודעות, שמות או מספרים.</string>
     <string name="check_ok">✓ עבד</string>
     <string name="check_bad">✗ לא עבד</string>
     <string name="check_arm">הכן בדיקה</string>

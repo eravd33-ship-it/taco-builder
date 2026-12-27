@@ -19,6 +19,7 @@ class RedActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var store: Store
     private lateinit var watchdog: Watchdog
+    private var shorts = false
     private val callPoll = object : Runnable {
         override fun run() {
             if (CallWatcher.isCallActive(this@RedActivity)) leave("שיחה (בדיקה חוזרת)") else main.postDelayed(this, 400)
@@ -30,7 +31,8 @@ class RedActivity : Activity() {
         store = Store(this)
         watchdog = Watchdog(this)
         current = WeakReference(this)
-        if (store.offReason() != null || CallWatcher.isCallActive(this)) {
+        shorts = intent.getStringExtra(KIND) == Targets.Kind.SHORTS.name
+        if (store.offReason(shorts) != null || CallWatcher.isCallActive(this)) {
             finishAndRemoveTask()
             return
         }
@@ -42,7 +44,7 @@ class RedActivity : Activity() {
             Targets.Kind.TIKTOK.name -> getString(R.string.red_tiktok)
             Targets.Kind.STORE.name -> getString(R.string.red_store)
             Targets.Kind.CHANNEL.name -> getString(R.string.red_channel, intent.getStringExtra(CHANNEL).orEmpty())
-            else -> getString(R.string.red_shorts)
+            else -> if (store.testing) getString(R.string.red_test) else getString(R.string.red_shorts, clock(store.shorts.breakUntil))
         }
         showTask()
     }
@@ -109,7 +111,8 @@ class RedActivity : Activity() {
             store.tasks = Tasks.finish(store.tasks, task.id)
             store.freeUntil = System.currentTimeMillis() + Rules.FREE_MS
             WatchService.checkAt(store.freeUntil)
-            leave("המשימה הושלמה")
+            // Shorts stay closed until the break is over, so there is nothing to go back to.
+            if (shorts) goHome("המשימה הושלמה") else leave("המשימה הושלמה")
         }
     }
 
@@ -122,9 +125,9 @@ class RedActivity : Activity() {
         }
     }
 
-    private fun goHome() {
+    private fun goHome(why: String = "יציאה, המשימה נשמרה") {
         startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        leave("יציאה, המשימה נשמרה")
+        leave(why)
     }
 
     private fun leave(why: String) {

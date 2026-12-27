@@ -22,6 +22,7 @@ object Targets {
 
     enum class Kind { SHORTS, TIKTOK, STORE, CHANNEL }
 
+    /** [channel] is the blocked channel, if there is one. Shorts can have one too. */
     data class Match(val kind: Kind, val how: String, val channel: String? = null)
 
     /** Names of the big views in the last YouTube screen that was not Shorts. Names only, for the report. */
@@ -40,7 +41,7 @@ object Targets {
         if (area(window) < 0.7 * area(screen)) return null
         return when (pkg) {
             in TIKTOK -> Match(Kind.TIKTOK, pkg)
-            YOUTUBE -> shorts(root, screen) ?: channel(root, screen, channels)
+            YOUTUBE -> channel(root, screen, channels).let { c -> shorts(root, screen)?.copy(channel = c?.channel) ?: c }
             else -> tiktokInStore(root, screen)
         }
     }

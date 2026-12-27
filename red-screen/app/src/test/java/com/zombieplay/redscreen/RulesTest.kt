@@ -46,6 +46,51 @@ class RulesTest {
 
     @Test fun troubleSwitchesOff() = assertEquals(Off.TROUBLE, off(Switches(troubleUntil = now + 1000)))
 
+    @Test fun switchedOffHasNoEnd() {
+        assertEquals(Off.SWITCHED_OFF, off(Switches(switchedOff = true, army = true)))
+        assertEquals(Off.SWITCHED_OFF, off(Switches(switchedOff = true), now + 400L * 24 * 60 * Rules.MINUTE))
+    }
+
+    @Test fun aTaskDoesNotOpenShorts() {
+        val s = Switches(freeUntil = now + Rules.FREE_MS)
+        assertEquals(Off.TASK_DONE, Rules.offReason(s, now, sunday))
+        assertNull(Rules.offReason(s, now, sunday, shorts = true))
+        assertEquals("something important opens everything", Off.IMPORTANT, Rules.offReason(Switches(importantUntil = now + 1000), now, sunday, shorts = true))
+    }
+
+    @Test fun anHourOfShortsThenSixHoursOfBreak() {
+        val minute = Rules.MINUTE
+        var s = ShortsTime()
+        assertEquals(60 * minute, ShortsRule.left(s, now))
+        s = ShortsRule.watched(s, now, 20 * minute)
+        assertEquals(40 * minute, ShortsRule.left(s, now))
+        val later = now + 5 * 60 * minute // not six hours yet, so the same hour goes on
+        s = ShortsRule.watched(s, later, 39 * minute)
+        assertFalse(ShortsRule.inBreak(s, later))
+        assertEquals(minute, ShortsRule.left(s, later))
+        s = ShortsRule.watched(s, later, minute)
+        assertTrue(ShortsRule.inBreak(s, later))
+        assertEquals(0L, ShortsRule.left(s, later))
+        assertEquals("nothing is added in a break", s, ShortsRule.watched(s, later + minute, minute))
+        assertTrue(ShortsRule.inBreak(s, later + 6 * 60 * minute - 1))
+        val after = later + 6 * 60 * minute
+        assertFalse(ShortsRule.inBreak(s, after))
+        assertEquals("a new hour", 60 * minute, ShortsRule.left(s, after))
+        assertEquals(59 * minute, ShortsRule.left(ShortsRule.watched(s, after, minute), after))
+    }
+
+    @Test fun sixHoursWithoutShortsBringBackTheHour() {
+        val s = ShortsRule.watched(ShortsTime(), now, 50 * Rules.MINUTE)
+        assertEquals(10 * Rules.MINUTE, ShortsRule.left(s, now + ShortsRule.BREAK_MS - 1))
+        assertEquals(ShortsRule.LIMIT_MS, ShortsRule.left(s, now + ShortsRule.BREAK_MS))
+    }
+
+    @Test fun clockMovedBackDuringABreak() {
+        val s = ShortsTime(breakUntil = now + ShortsRule.BREAK_MS)
+        assertTrue("a small correction changes nothing", ShortsRule.inBreak(s, now - 5000))
+        assertFalse("but it cannot last for days", ShortsRule.inBreak(s, now - 24 * 60 * Rules.MINUTE))
+    }
+
     @Test fun hoursInOneDay() {
         val h = OffHours(setOf(SUNDAY, MONDAY), 8 * 60, 17 * 60)
         assertFalse(h.contains(at(27, 7, 59)))
@@ -120,6 +165,9 @@ class RulesTest {
         assertEquals("ערוץ לדוגמה", blocked("ערוץ לדוגמה" to 1000, "הרשמה למינוי" to 1000, "מינויים" to 2300))
         assertEquals("ערוץ לדוגמה", blocked("ערוץ לדוגמה" to 1000, "רשום כמנוי" to 1000))
         assertEquals("ערוץ לדוגמה", blocked("הרשמה לערוץ לדוגמה" to 1000, "ערוץ לדוגמה" to 1000))
+        assertEquals("a Short", "MrBeast", blocked("@MrBeast" to 1900, "Subscribe" to 1900))
+        assertEquals("a Short", "MrBeast", blocked("Subscribe to @mrbeast." to 1900))
+        assertNull("another channel's Short", blocked("@MrBeast2" to 1900, "Subscribe" to 1900))
     }
 
     @Test fun mentionedChannelIsNotBlocked() {

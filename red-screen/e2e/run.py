@@ -2,7 +2,7 @@
 """Goes over the seven rules on an emulator, with stand-ins for TikTok, YouTube, WhatsApp and the store.
 
 Usage: run.py APP_APK TESTAPPS_DIR OUT_DIR PART
-PART is a, b, c or d. They do not depend on each other and run on separate emulators.
+PART is a, b, c, d or f (e is signed.py). They do not depend on each other and run on separate emulators.
 Prints one line per check and exits with 1 if any failed.
 """
 import glob
@@ -220,6 +220,81 @@ def only_targets():
     launch(YOUTUBE, "video", "ערוץ אחר")
     check("1 a blocked channel with a Hebrew name", wait(red, 8) is not None)
     cmd("reset")
+
+
+def shorts_seconds():
+    """What is left of the hour of Shorts, in seconds, and the length of the break in minutes."""
+    m = re.search(r"shorts=(\d+)s break=(-?\d+)", s := cmd("state"))
+    return (int(m[1]), int(m[2])) if m else (-1, s)
+
+
+def shorts_hour():
+    """an hour of Shorts, then a break of six hours"""
+    cmd("shorts_left", "3600")
+    home()
+    launch(YOUTUBE, "shorts")
+    check("8 Shorts are open during the hour", wait(red, 20, 0.4) is None and top().startswith(YOUTUBE), top())
+    home()
+    time.sleep(6)
+    left, _ = shorts_seconds()
+    check("8 the time watched is counted", 3570 <= left <= 3592, f"{left}s left")
+    launch(YOUTUBE, "video")
+    time.sleep(12)
+    home()
+    time.sleep(2)
+    check("8 an ordinary video is not counted", shorts_seconds()[0] == left, f"{shorts_seconds()[0]}s left")
+    check("8 TikTok has no hour", open_red(TIKTOK) is not None)
+    cmd("channels", "Blocked One")
+    home()
+    launch(YOUTUBE, "shorts", "Blocked One")
+    check("8 a blocked channel's Shorts have no hour", wait(red, 10) is not None)
+    cmd("channels")
+    cmd("task", "Edit the video")
+    cmd("shorts_left", "15")
+    home()
+    launch(YOUTUBE, "shorts")
+    took = wait(red, 40, 0.3)
+    check("8 the red screen comes when the hour is over", took is not None and 9 <= took <= 27, f"{took}s, 15 were left")
+    time.sleep(1)
+    shot("red-break")
+    left, minutes = shorts_seconds()
+    check("8 the break is six hours", left == 0 and minutes in (359, 360), f"{left}s left, break {minutes} minutes")
+    check("8 finishing the task goes home", tap(RED, "done") and wait(lambda: not red(), 5) is not None and not top().startswith(YOUTUBE), top())
+    launch(YOUTUBE, "shorts")
+    check("8 the break goes on after the task", wait(red, 8) is not None)
+    home()
+    launch(TIKTOK)
+    check("8 the task opened TikTok", wait(red, 6, 0.4) is None)
+    home()
+    cmd("shorts_break_ends")
+    time.sleep(1.5)
+    launch(YOUTUBE, "shorts")
+    check("8 Shorts are open again after the break", wait(red, 8, 0.4) is None and top().startswith(YOUTUBE), top())
+    check("8 with a full hour", shorts_seconds()[0] > 3580)
+    home()
+    cmd("test_mode")
+    check("8 the checklist's test mode stops them at once", open_red(YOUTUBE, "shorts") is not None)
+
+
+def switched_off():
+    """the button that switches the app off"""
+    home()
+    sh(f"am start -n {APP}/.MainActivity")
+    time.sleep(2)
+    shot("main-on")
+    check("9 the button switches it off", tap(f"{APP}/.MainActivity", "power") and wait(lambda: "off=SWITCHED_OFF" in cmd("state"), 6) is not None)
+    time.sleep(0.5)
+    shot("main-off")
+    home()
+    launch(YOUTUBE, "shorts")
+    check("9 nothing is stopped while it is off", wait(red, 6, 0.4) is None)
+    launch(TIKTOK)
+    check("9 nothing is stopped while it is off, TikTok", wait(red, 6, 0.4) is None)
+    home()
+    sh(f"am start -n {APP}/.MainActivity")
+    time.sleep(2)
+    check("9 the button switches it on", tap(f"{APP}/.MainActivity", "power") and wait(lambda: "off=null" in cmd("state"), 6) is not None)
+    check("9 works again", open_red(TIKTOK) is not None)
 
 
 def calls():
@@ -479,7 +554,7 @@ zen_before = sh("settings get global zen_mode").strip()
 sound_before = sh("settings get global mode_ringer").strip()
 
 # "calls" is last in its part: it ends with a WhatsApp call, which keeps the red screen away for 45 seconds.
-PARTS = {"a": [only_targets], "b": [trouble, calls], "c": [notifications, leaving, important, army], "d": [editing]}
+PARTS = {"a": [only_targets], "f": [shorts_hour, switched_off], "b": [trouble, calls], "c": [notifications, leaving, important, army], "d": [editing]}
 for section in PARTS[part]:
     cmd("reset")
     try:

@@ -11,8 +11,8 @@ android {
         applicationId = "com.zombieplay.redscreen"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     // The release APK comes out unsigned on purpose: the signing key is not kept in this public project.

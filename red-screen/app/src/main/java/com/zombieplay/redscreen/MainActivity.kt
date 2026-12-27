@@ -21,9 +21,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.DayOfWeek
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 class MainActivity : Activity() {
     private lateinit var store: Store
@@ -39,6 +36,12 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         store = Store(this)
         setContentView(R.layout.activity_main)
+        findViewById<Button>(R.id.power).setOnClickListener {
+            store.switchedOff = !store.switchedOff
+            store.log(if (store.switchedOff) "האפליקציה כובתה בכפתור" else "האפליקציה הודלקה בכפתור")
+            if (!store.switchedOff) store.resume()
+            changed()
+        }
         findViewById<Button>(R.id.army).setOnClickListener {
             store.army = !store.army
             store.log(if (store.army) "מצב צבא הופעל" else "מצב צבא כובה")
@@ -95,18 +98,21 @@ class MainActivity : Activity() {
 
         val (title, detail, color) = when {
             !on -> Triple("עוד לא מופעל", "צריך לאשר פעם אחת בהגדרות הטלפון.", R.color.red_soft)
+            off == Off.SWITCHED_OFF -> Triple("כבויה", "האפליקציה לא תעשה כלום עד שתדליק אותה.", R.color.amber)
             off == Off.ARMY -> Triple("מצב צבא", "האפליקציה כבויה עד שתדליק אותה.", R.color.amber)
             off == Off.HOURS -> Triple("כבוי לפי השעות", "חוזר לפעול לבד בסוף השעות שקבעת.", R.color.amber)
             off == Off.IMPORTANT -> Triple("מושהה עד ${clock(store.importantUntil)}", "לחצת \"משהו חשוב\".", R.color.amber)
-            off == Off.TASK_DONE -> Triple("פתוח עד ${clock(store.freeUntil)}", "סיימת משימה. תיהנה.", R.color.green)
+            off == Off.TASK_DONE -> Triple("פתוח עד ${clock(store.freeUntil)}", "סיימת משימה. תיהנה.\n${shortsLine()}", R.color.green)
             off == Off.TROUBLE -> Triple("כבוי עד ${clock(store.troubleUntil)}", "הייתה תקלה, אז האפליקציה כיבתה את עצמה.", R.color.amber)
-            else -> Triple("פועל", if (store.channels.isEmpty()) "המסך האדום יופיע רק בשורטס ובטיקטוק." else "המסך האדום יופיע רק בשורטס, בטיקטוק ובערוצים שחסמת.", R.color.green)
+            else -> Triple("פועל", (if (store.channels.isEmpty()) "טיקטוק נעצר מיד." else "טיקטוק והערוצים שחסמת נעצרים מיד.") + "\n" + shortsLine(), R.color.green)
         }
         findViewById<TextView>(R.id.status).apply {
             text = title
             setTextColor(getColor(color))
         }
         findViewById<TextView>(R.id.statusDetail).text = detail
+        findViewById<Button>(R.id.power).setText(if (store.switchedOff) R.string.power_on else R.string.power_off)
+        show(R.id.power, on)
         show(R.id.resume, on && off in setOf(Off.IMPORTANT, Off.TROUBLE, Off.TASK_DONE))
         show(R.id.setup, !on || !calls)
         show(R.id.setupService, !on)
@@ -127,6 +133,16 @@ class MainActivity : Activity() {
             val steps = if (t.steps.isEmpty()) "" else "\n${t.steps.count { it.done }} מתוך ${t.steps.size} שלבים"
             (if (t.done) "✓ ${t.title}" else t.title + steps) to { taskMenu(t) }
         })
+    }
+
+    private fun shortsLine(): String {
+        val now = System.currentTimeMillis()
+        val shorts = store.shorts
+        return when {
+            store.testing -> "מצב בדיקה: שורטס נעצרים מיד, עד ${clock(store.testUntil)}."
+            ShortsRule.inBreak(shorts, now) -> "שורטס בהפסקה עד ${clock(shorts.breakUntil)}."
+            else -> "שורטס: נשארו ${(ShortsRule.left(shorts, now) + Rules.MINUTE - 1) / Rules.MINUTE} דקות, ואז הפסקה של 6 שעות."
+        }
     }
 
     private fun fill(id: Int, rows: List<Pair<String, () -> Unit>>) {
@@ -247,7 +263,6 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
     private fun time(min: Int) = "%02d:%02d".format(java.util.Locale.ROOT, min / 60, min % 60)
     private fun dayNames(days: Set<DayOfWeek>) =
         if (days.size == 7) "כל יום" else "ימים " + WEEK.filter { it in days }.joinToString(", ") { DAY.getValue(it) }

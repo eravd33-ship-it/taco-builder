@@ -1,7 +1,13 @@
 package com.zombieplay.redscreen
 
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** A time to show, such as 05:12. */
+fun clock(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
 
 /** Regular hours in which the app is off. May cross midnight; the same start and end means the whole day. */
 data class OffHours(val days: Set<DayOfWeek>, val startMin: Int, val endMin: Int) {
@@ -18,10 +24,11 @@ data class OffHours(val days: Set<DayOfWeek>, val startMin: Int, val endMin: Int
 }
 
 /** Why the red screen may not appear right now. */
-enum class Off { ARMY, HOURS, IMPORTANT, TASK_DONE, TROUBLE }
+enum class Off { SWITCHED_OFF, ARMY, HOURS, IMPORTANT, TASK_DONE, TROUBLE }
 
 /** The whole on/off state. Times are System.currentTimeMillis(). */
 data class Switches(
+    val switchedOff: Boolean = false,
     val army: Boolean = false,
     val hours: List<OffHours> = emptyList(),
     val importantUntil: Long = 0,
@@ -35,23 +42,51 @@ object Rules {
     /** "Something important": everything is off for an hour. */
     const val IMPORTANT_MS = 60 * MINUTE
 
-    /** After finishing a task Shorts and TikTok are open for a while. */
+    /** After finishing a task TikTok and the blocked channels are open for a while. Shorts have their own hour. */
     const val FREE_MS = 15 * MINUTE
 
     /** After a crash or a hang the app stays out of the way. */
     const val TROUBLE_MS = 60 * MINUTE
 
-    fun offReason(s: Switches, now: Long, local: LocalDateTime): Off? = when {
+    /** The checklist's test mode ends by itself. */
+    const val TEST_MS = 60 * MINUTE
+
+    fun offReason(s: Switches, now: Long, local: LocalDateTime, shorts: Boolean = false): Off? = when {
+        s.switchedOff -> Off.SWITCHED_OFF
         s.army -> Off.ARMY
         s.hours.any { it.contains(local) } -> Off.HOURS
         running(s.troubleUntil, now, TROUBLE_MS) -> Off.TROUBLE
         running(s.importantUntil, now, IMPORTANT_MS) -> Off.IMPORTANT
-        running(s.freeUntil, now, FREE_MS) -> Off.TASK_DONE
+        !shorts && running(s.freeUntil, now, FREE_MS) -> Off.TASK_DONE
         else -> null
     }
 
     /** Twice the length is the limit, so a clock that was moved back cannot switch the app off for good. */
-    private fun running(until: Long, now: Long, length: Long) = until > now && until - now <= 2 * length
+    fun running(until: Long, now: Long, length: Long) = until > now && until - now <= 2 * length
+}
+
+/** How much of the hour of Shorts was watched. Times are System.currentTimeMillis(). */
+data class ShortsTime(val watchedMs: Long = 0, val lastSeen: Long = 0, val breakUntil: Long = 0)
+
+/** Shorts are open for an hour of watching, and then closed for six. */
+object ShortsRule {
+    const val LIMIT_MS = 60 * Rules.MINUTE
+    const val BREAK_MS = 6 * 60 * Rules.MINUTE
+
+    fun inBreak(s: ShortsTime, now: Long) = Rules.running(s.breakUntil, now, BREAK_MS)
+
+    /** What is left of the hour. Six hours without Shorts, by choice or in a break, bring back a full one. */
+    fun left(s: ShortsTime, now: Long): Long = when {
+        inBreak(s, now) -> 0
+        s.breakUntil != 0L || now - s.lastSeen >= BREAK_MS -> LIMIT_MS
+        else -> LIMIT_MS - s.watchedMs
+    }
+
+    fun watched(s: ShortsTime, now: Long, ms: Long): ShortsTime {
+        if (inBreak(s, now)) return s
+        val left = left(s, now) - ms
+        return if (left <= 0) ShortsTime(0, now, now + BREAK_MS) else ShortsTime(LIMIT_MS - left, now)
+    }
 }
 
 data class Step(val text: String, val done: Boolean = false)
