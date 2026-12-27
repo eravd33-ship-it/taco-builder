@@ -65,6 +65,14 @@ class CallWatcher(private val ctx: Context, private val onChange: () -> Unit) {
         /** How long a call notification counts as ringing, unless the audio mode says the call goes on. */
         const val NOTIFIED_MS = 45_000L
 
+        /** Apps whose call notifications are asked for by name, where asking for all apps does not work. */
+        val CALL_APPS = setOf(
+            "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thoughtcrime.securesms", "com.facebook.orca",
+            "com.instagram.android", "com.viber.voip", "com.discord", "com.skype.raider", "com.microsoft.teams",
+            "us.zoom.videomeetings", "com.google.android.apps.tachyon", "com.google.android.dialer", "com.android.dialer",
+            "com.samsung.android.incallui", "com.samsung.android.dialer",
+        )
+
         private var notifiedAt = -1L
 
         fun hasPermission(ctx: Context) =

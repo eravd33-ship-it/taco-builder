@@ -222,6 +222,8 @@ def calls():
 
 def notifications():
     """3: notifications"""
+    sh("am start -a android.intent.action.SENDTO -d sms:5551234")  # a new messaging app needs opening once
+    time.sleep(3)
     launch(WHATSAPP)
     time.sleep(1)
     cmd("task", "Edit the video|Cut the intro|Add sound")
@@ -232,10 +234,10 @@ def notifications():
     dump = sh("dumpsys notification --noredact")
     check("3 WhatsApp message arrives over the red screen", "WhatsApp message" in dump and red())
     adb("emu", "sms", "send", "5551234", "hello from sms")
-    time.sleep(3)
+    sms = wait(lambda: re.search("hello from sms|5551234|555-1234", sh("dumpsys notification --noredact")), 20, 1)
     shot("sms")
     dump = sh("dumpsys notification --noredact")
-    check("3 SMS arrives too", "hello from sms" in dump or "5551234" in dump or "555-1234" in dump)
+    check("3 SMS arrives too", sms is not None and red(), f"{sms}")
     check("3 the WhatsApp message was not removed", "WhatsApp message" in dump)
     check("3 Do Not Disturb untouched", sh("settings get global zen_mode").strip() == zen_before, zen_before)
     check("3 sound mode untouched", sh("settings get global mode_ringer").strip() == sound_before, sound_before)
@@ -282,7 +284,7 @@ def important():
         sh(setting)
         time.sleep(1.5)
         if name == "lying down":  # turned while the red screen is up
-            wait(red, 3)
+            wait(lambda: views(RED).get("important", [(0, 0)])[0][0] > size[0] / 2 + 50, 10, 0.5)
         else:  # the size of the text is taken when the screen opens
             open_red(YOUTUBE, "shorts")
         w, h = size if name != "lying down" else size[::-1]
@@ -374,7 +376,8 @@ check("service is running", "running=true" in state, state)
 zen_before = sh("settings get global zen_mode").strip()
 sound_before = sh("settings get global mode_ringer").strip()
 
-PARTS = {"a": [only_targets], "b": [calls, trouble], "c": [notifications, leaving, important, army]}
+# "calls" is last in its part: it ends with a WhatsApp call, which keeps the red screen away for 45 seconds.
+PARTS = {"a": [only_targets], "b": [trouble, calls], "c": [notifications, leaving, important, army]}
 for section in PARTS[part]:
     cmd("reset")
     try:

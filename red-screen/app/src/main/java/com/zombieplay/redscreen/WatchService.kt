@@ -23,6 +23,7 @@ class WatchService : AccessibilityService() {
     private lateinit var store: Store
     private var calls: CallWatcher? = null
     private var lastCheck = 0L
+    private var gap = CHECK_GAP_MS
     private var lastOpen = -OPEN_GAP_MS
     private var retries = 0
     private val opened = ArrayDeque<Long>()
@@ -62,10 +63,10 @@ class WatchService : AccessibilityService() {
         }
     }
 
-    /** At most one check every CHECK_GAP_MS, and always one after the last event. */
+    /** At most one check every [gap], and always one after the last event. */
     private fun queueCheck(delay: Long = 0) {
         if (store.offReason() != null) return
-        val wait = maxOf(delay, lastCheck + CHECK_GAP_MS - SystemClock.uptimeMillis(), 0)
+        val wait = maxOf(delay, lastCheck + gap - SystemClock.uptimeMillis(), 0)
         main.removeCallbacks(check)
         main.postDelayed(check, wait)
     }
@@ -82,7 +83,11 @@ class WatchService : AccessibilityService() {
             return
         }
         retries = 0
-        Targets.match(root, screen(), store.channels)?.let { open(it) }
+        val match = Targets.match(root, screen(), store.channels)
+        // Reading a big screen takes time, also from the app being read: never spend more than a tenth on it.
+        lastScanMs = SystemClock.uptimeMillis() - lastCheck
+        gap = (lastScanMs * 10).coerceIn(CHECK_GAP_MS, 3000)
+        if (match != null) open(match)
     }
 
     private fun open(match: Targets.Match) {
@@ -116,7 +121,8 @@ class WatchService : AccessibilityService() {
         val info = serviceInfo ?: return
         if (redScreenOpen) {
             info.eventTypes = AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
-            info.packageNames = null
+            // Older versions of Android ignore a switch to "all apps", so there the calling apps are named.
+            info.packageNames = if (Build.VERSION.SDK_INT >= 34) null else (Targets.ALL + CallWatcher.CALL_APPS).toTypedArray()
         } else {
             info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
             info.packageNames = Targets.ALL.toTypedArray()
@@ -147,6 +153,10 @@ class WatchService : AccessibilityService() {
 
         private var instance: WatchService? = null
         val isRunning get() = instance != null
+
+        /** For the report. */
+        var lastScanMs = 0L
+            private set
 
         fun onRedShown() {
             instance?.run { safely { listenTo(redScreenOpen = true) } }
