@@ -67,11 +67,13 @@ class FakeActivity : Activity() {
         }
         when (mode) {
             "shorts" -> {
-                root.addView(big(R.id.reel_recycler, "SHORTS"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-                root.addView(LinearLayout(this).apply {
-                    addView(text("@" + (intent.getStringExtra("channel") ?: "Some Channel")))
-                    addView(text("Subscribe"))
-                })
+                // The channel is written over the video, as in the real app.
+                root.addView(big(R.id.reel_recycler, "SHORTS").apply {
+                    addView(LinearLayout(context).apply {
+                        addView(text("@" + (intent.getStringExtra("channel") ?: "Some Channel")))
+                        addView(text("Subscribe"))
+                    }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+                }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             }
             "shorts_renamed" -> root.addView(big(R.id.reel_player_new_name, "SHORTS"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             "shorts_editor" -> root.addView(big(R.id.reel_edit_ui_container, "EDITOR"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))

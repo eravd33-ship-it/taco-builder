@@ -150,7 +150,7 @@ def press(text, tries=6, scroll=True):
                 time.sleep(1)
                 return True
         if scroll:
-            sh("input swipe 540 1500 540 900 300")
+            sh("input swipe 24 1500 24 900 300")  # in the margin, where a slow emulator cannot take it for a tap
         time.sleep(1)
     print(f"      not on the screen: {text} ({said[:160]})")
     return False
