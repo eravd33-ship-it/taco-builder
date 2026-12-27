@@ -14,12 +14,13 @@ class DebugReceiver : BroadcastReceiver() {
         val arg = intent.getStringExtra("arg").orEmpty()
         val now = LocalTime.now().let { it.hour * 60 + it.minute }
         when (intent.getStringExtra("cmd")) {
-            "reset" -> { s.army = false; s.hours = emptyList(); s.tasks = emptyList(); s.selfTest = null; s.resume() }
+            "reset" -> { s.army = false; s.hours = emptyList(); s.tasks = emptyList(); s.channels = emptyList(); s.selfTest = null; s.resume() }
             "resume" -> s.resume()
             "important_ends" -> { s.importantUntil = System.currentTimeMillis() + 2000; WatchService.checkAt(s.importantUntil) }
             "hours_now" -> s.hours = listOf(OffHours(DayOfWeek.entries.toSet(), (now + 1440 - 60) % 1440, (now + 60) % 1440))
             "hours_other" -> s.hours = listOf(OffHours(DayOfWeek.entries.toSet(), (now + 120) % 1440, (now + 180) % 1440))
             "task" -> s.tasks = listOfNotNull(Tasks.parse(1, arg.replace("|", "\n")))
+            "channels" -> s.channels = Channels.parse(arg.replace("|", "\n"))
             "self_test" -> s.selfTest = arg
         }
         WatchService.refresh()

@@ -147,6 +147,27 @@
 
         <TextView
             style="@style/Section"
+            android:text="@string/channels_title" />
+
+        <TextView
+            style="@style/Hint"
+            android:text="@string/channels_hint" />
+
+        <LinearLayout
+            android:id="@+id/channels"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <Button
+            android:id="@+id/addChannel"
+            style="@style/Btn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/channel_add" />
+
+        <TextView
+            style="@style/Section"
             android:text="@string/tasks_title" />
 
         <TextView

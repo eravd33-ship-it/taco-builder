@@ -15,7 +15,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * Notices Shorts and TikTok and opens the red screen. It never taps, closes or changes anything in
+ * Notices Shorts, TikTok and the blocked channels and opens the red screen. It never taps, closes or changes anything in
  * other apps, and whenever it is not sure it does nothing.
  */
 class WatchService : AccessibilityService() {
@@ -82,7 +82,7 @@ class WatchService : AccessibilityService() {
             return
         }
         retries = 0
-        Targets.match(root, screen())?.let { open(it) }
+        Targets.match(root, screen(), store.channels)?.let { open(it) }
     }
 
     private fun open(match: Targets.Match) {
@@ -99,7 +99,8 @@ class WatchService : AccessibilityService() {
         startActivity(
             Intent(this, RedActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-                .putExtra(RedActivity.KIND, match.kind.name),
+                .putExtra(RedActivity.KIND, match.kind.name)
+                .putExtra(RedActivity.CHANNEL, match.channel),
         )
         main.postDelayed({
             if (RedActivity.lastShown < now) store.log("המסך האדום לא נפתח (אנדרואיד לא הרשה)")

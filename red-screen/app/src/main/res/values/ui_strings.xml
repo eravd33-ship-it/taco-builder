@@ -5,6 +5,7 @@
     <string name="red_shorts">לפני השורטס, קודם המשימה.</string>
     <string name="red_tiktok">לפני טיקטוק, קודם המשימה.</string>
     <string name="red_store">עמדת להוריד את טיקטוק. קודם המשימה.</string>
+    <string name="red_channel">חסמת את הערוץ %1$s. קודם המשימה.</string>
     <string name="important">משהו חשוב</string>
     <string name="important_hint">סוגר עכשיו ומשהה הכול לשעה</string>
     <string name="exit">יציאה, המשימה נשמרת</string>
@@ -35,6 +36,10 @@
     <string name="hours_days">באילו ימים?</string>
     <string name="hours_from">כבויה משעה</string>
     <string name="hours_to">עד שעה</string>
+    <string name="channels_title">ערוצי יוטיוב שחסמתי</string>
+    <string name="channels_hint">המסך האדום יופיע בסרטונים ובדף של הערוצים האלה. ערוצים אחרים נשארים פתוחים.</string>
+    <string name="channel_add">חסום ערוץ</string>
+    <string name="channel_hint">שם הערוץ, בדיוק כמו שהוא כתוב מתחת לסרטון. אפשר כמה, כל ערוץ בשורה חדשה.</string>
     <string name="tasks_title">המשימות שלי</string>
     <string name="tasks_hint">המשימה הראשונה ברשימה מופיעה במסך האדום. כשמסיימים אותה, שורטס וטיקטוק פתוחים ל-15 דקות.</string>
     <string name="checklist_open">בדוק את האפליקציה בטלפון</string>

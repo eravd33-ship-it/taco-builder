@@ -15,11 +15,14 @@ import android.widget.Toast
 class ChecklistActivity : Activity() {
     private lateinit var store: Store
 
-    private class Check(val title: String, val how: String, val selfTest: String? = null)
+    private class Check(val title: String, val how: String, val selfTest: String? = null) {
+        val id = title.substringBefore('.')
+    }
 
     private val checks = listOf(
         Check("1א. שורטס וטיקטוק נעצרים", "פתח שורטס ביוטיוב, ואחר כך את טיקטוק (או את עמוד ההורדה שלו בחנות). בכל אחד מהם צריך להופיע המסך האדום."),
         Check("1ב. כל השאר פתוח", "פתח וואטסאפ, SMS, מפות, מצלמה, וסרטון רגיל ביוטיוב. אסור שהמסך האדום יופיע."),
+        Check("1ג. ערוץ שחסמת", "הוסף ערוץ לרשימת הערוצים החסומים ופתח סרטון שלו: המסך האדום מופיע. אחר כך פתח סרטון של ערוץ אחר: הוא לא מופיע."),
         Check("2א. שיחה רגילה", "פתח שורטס, וכשהמסך האדום מופיע בקש ממישהו להתקשר. המסך צריך להיעלם מיד והטלפון לצלצל כרגיל."),
         Check("2ב. שיחת וואטסאפ", "אותו דבר, עם שיחה נכנסת בוואטסאפ."),
         Check("3. הודעת וואטסאפ", "כשהמסך האדום מופיע בקש ממישהו לשלוח הודעה. ההתראה צריכה לקפוץ ולהשמיע צליל כרגיל, ולחיצה עליה פותחת את וואטסאפ."),
@@ -49,13 +52,13 @@ class ChecklistActivity : Activity() {
     private fun render() {
         val box = findViewById<LinearLayout>(R.id.checks)
         box.removeAllViews()
-        checks.forEachIndexed { i, c ->
+        checks.forEach { c ->
             val card = layoutInflater.inflate(R.layout.item_check, box, false)
             card.findViewById<TextView>(R.id.checkTitle).text = c.title
             card.findViewById<TextView>(R.id.checkHow).text = c.how
-            val result = store.checkResult(i)
-            mark(card.findViewById(R.id.checkOk), result == OK, R.color.green) { set(i, OK, result) }
-            mark(card.findViewById(R.id.checkBad), result == BAD, R.color.red_soft) { set(i, BAD, result) }
+            val result = store.checkResult(c.id)
+            mark(card.findViewById(R.id.checkOk), result == OK, R.color.green) { set(c, OK, result) }
+            mark(card.findViewById(R.id.checkBad), result == BAD, R.color.red_soft) { set(c, BAD, result) }
             card.findViewById<Button>(R.id.checkArm).apply {
                 visibility = if (c.selfTest == null) View.GONE else View.VISIBLE
                 setText(if (store.selfTest == c.selfTest) R.string.check_armed else R.string.check_arm)
@@ -69,7 +72,7 @@ class ChecklistActivity : Activity() {
             }
             box.addView(card)
         }
-        val ok = checks.indices.count { store.checkResult(it) == OK }
+        val ok = checks.count { store.checkResult(it.id) == OK }
         findViewById<TextView>(R.id.progress).text = "$ok מתוך ${checks.size} עובדים"
     }
 
@@ -79,8 +82,8 @@ class ChecklistActivity : Activity() {
         b.setOnClickListener { tap() }
     }
 
-    private fun set(i: Int, value: String, was: String?) {
-        store.setCheckResult(i, if (was == value) null else value)
+    private fun set(c: Check, value: String, was: String?) {
+        store.setCheckResult(c.id, if (was == value) null else value)
         render()
     }
 
@@ -90,8 +93,9 @@ class ChecklistActivity : Activity() {
         appendLine("${Build.MANUFACTURER} ${Build.MODEL}, אנדרואיד ${Build.VERSION.RELEASE}")
         appendLine("שירות: ${if (WatchService.isRunning) "פועל" else "לא פועל"}, מצב: ${store.offReason() ?: "פעיל"}, הרשאת שיחות: ${if (CallWatcher.hasPermission(this@ChecklistActivity)) "יש" else "אין"}")
         appendLine()
-        checks.forEachIndexed { i, c -> appendLine("${store.checkResult(i) ?: "לא נבדק"}: ${c.title}") }
+        checks.forEach { appendLine("${store.checkResult(it.id) ?: "לא נבדק"}: ${it.title}") }
         appendLine()
+        appendLine("ערוצים חסומים: ${store.channels.size}")
         appendLine("חלקי המסך האחרונים ביוטיוב: ${Targets.lastYoutubeViews.joinToString(" ")}")
         appendLine()
         append(store.logText())

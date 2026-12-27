@@ -58,6 +58,7 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.allowCalls).setOnClickListener { askForCalls() }
         findViewById<Button>(R.id.addHours).setOnClickListener { addHours() }
+        findViewById<Button>(R.id.addChannel).setOnClickListener { addChannel() }
         findViewById<Button>(R.id.addTask).setOnClickListener { addTask() }
         findViewById<Button>(R.id.checklist).setOnClickListener { startActivity(Intent(this, ChecklistActivity::class.java)) }
         if (savedInstanceState == null) openedFor(intent)
@@ -99,7 +100,7 @@ class MainActivity : Activity() {
             off == Off.IMPORTANT -> Triple("מושהה עד ${clock(store.importantUntil)}", "לחצת \"משהו חשוב\".", R.color.amber)
             off == Off.TASK_DONE -> Triple("פתוח עד ${clock(store.freeUntil)}", "סיימת משימה. תיהנה.", R.color.green)
             off == Off.TROUBLE -> Triple("כבוי עד ${clock(store.troubleUntil)}", "הייתה תקלה, אז האפליקציה כיבתה את עצמה.", R.color.amber)
-            else -> Triple("פועל", "המסך האדום יופיע רק בשורטס ובטיקטוק.", R.color.green)
+            else -> Triple("פועל", if (store.channels.isEmpty()) "המסך האדום יופיע רק בשורטס ובטיקטוק." else "המסך האדום יופיע רק בשורטס, בטיקטוק ובערוצים שחסמת.", R.color.green)
         }
         findViewById<TextView>(R.id.status).apply {
             text = title
@@ -120,6 +121,7 @@ class MainActivity : Activity() {
 
         val hours = store.hours
         fill(R.id.hours, hours.map { h -> "${dayNames(h.days)}\n${time(h.startMin)} עד ${time(h.endMin)}" to { confirmDelete("למחוק את השעות האלה?") { store.hours -= h } } })
+        fill(R.id.channels, store.channels.map { c -> c to { confirmDelete("להפסיק לחסום את הערוץ $c?") { store.channels -= c } } })
         val tasks = store.tasks
         fill(R.id.tasks, tasks.sortedBy { it.done }.map { t ->
             val steps = if (t.steps.isEmpty()) "" else "\n${t.steps.count { it.done }} מתוך ${t.steps.size} שלבים"
@@ -191,20 +193,28 @@ class MainActivity : Activity() {
 
     // --- tasks ---
 
-    private fun addTask() {
+    private fun addTask() = ask(R.string.task_add, R.string.task_hint, lines = 4) { text ->
+        Tasks.parse(System.currentTimeMillis(), text)?.let { store.tasks += it }
+    }
+
+    private fun addChannel() = ask(R.string.channel_add, R.string.channel_hint, lines = 2) { text ->
+        store.channels = (store.channels + Channels.parse(text)).distinctBy { Channels.clean(it) }
+    }
+
+    private fun ask(title: Int, hint: Int, lines: Int, save: (String) -> Unit) {
         val input = EditText(this).apply {
-            setHint(R.string.task_hint)
+            setHint(hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            minLines = 4
+            minLines = lines
             gravity = Gravity.TOP or Gravity.START
-            textDirection = View.TEXT_DIRECTION_RTL
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
         val pad = (20 * resources.displayMetrics.density).toInt()
         AlertDialog.Builder(this)
-            .setTitle(R.string.task_add)
+            .setTitle(title)
             .setView(FrameLayout(this).apply { setPadding(pad, pad / 2, pad, 0); addView(input) })
             .setPositiveButton(R.string.save) { _, _ ->
-                Tasks.parse(System.currentTimeMillis(), input.text.toString())?.let { store.tasks += it }
+                save(input.text.toString())
                 changed()
             }
             .setNegativeButton(R.string.cancel, null)

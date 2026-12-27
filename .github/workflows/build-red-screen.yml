@@ -73,6 +73,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 34, 35, 36]
+        part: [a, b, c]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -94,12 +95,12 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: python3 red-screen/e2e/run.py apks/app-debug.apk apks/testapps red-screen/e2e/out
+          script: python3 red-screen/e2e/run.py apks/app-debug.apk apks/testapps red-screen/e2e/out ${{ matrix.part }}
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens-api${{ matrix.api }}
+          name: screens-api${{ matrix.api }}-${{ matrix.part }}
           path: red-screen/e2e/out
 
       - name: Screens

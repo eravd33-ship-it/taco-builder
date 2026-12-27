@@ -3,7 +3,10 @@ package com.zombieplay.redscreen
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 
-/** The only places the red screen may appear: Shorts, TikTok, and TikTok's page in the app store. */
+/**
+ * The only places the red screen may appear: Shorts, TikTok, TikTok's page in the app store,
+ * and the YouTube channels the owner chose.
+ */
 object Targets {
     val TIKTOK = setOf(
         "com.zhiliaoapp.musically",
@@ -17,9 +20,9 @@ object Targets {
     /** Everything the service listens to (the same list is in res/xml/watch_service.xml). */
     val ALL = TIKTOK + YOUTUBE + STORES
 
-    enum class Kind { SHORTS, TIKTOK, STORE }
+    enum class Kind { SHORTS, TIKTOK, STORE, CHANNEL }
 
-    data class Match(val kind: Kind, val how: String)
+    data class Match(val kind: Kind, val how: String, val channel: String? = null)
 
     /** Names of the big views in the last YouTube screen that was not Shorts. Names only, for the report. */
     var lastYoutubeViews: Set<String> = emptySet()
@@ -28,7 +31,7 @@ object Targets {
     private val SHORTS_VIEWS = listOf("reel_recycler", "reel_player_page_container", "reel_watch_fragment_root", "reel_watch_player")
 
     /** Decides from the window in front. Anything uncertain is "not a match", so nothing gets blocked by mistake. */
-    fun match(root: AccessibilityNodeInfo, screen: Rect): Match? {
+    fun match(root: AccessibilityNodeInfo, screen: Rect, channels: List<String>): Match? {
         val pkg = root.packageName?.toString() ?: return null
         if (pkg !in ALL) return null
         // Split screen or a small window: another app is in view too, so stay away.
@@ -36,7 +39,7 @@ object Targets {
         if (area(window) < 0.7 * area(screen)) return null
         return when (pkg) {
             in TIKTOK -> Match(Kind.TIKTOK, pkg)
-            YOUTUBE -> shorts(root, screen)
+            YOUTUBE -> shorts(root, screen) ?: channel(root, screen, channels)
             else -> tiktokInStore(root, screen)
         }
     }
@@ -69,14 +72,38 @@ object Targets {
 
     fun isShortsView(name: String) = name.startsWith("reel_") || name.startsWith("shorts_player")
 
+    private fun channel(root: AccessibilityNodeInfo, screen: Rect, channels: List<String>): Match? {
+        if (channels.isEmpty()) return null
+        return Channels.blocked(texts(root), channels, screen.height())?.let { Match(Kind.CHANNEL, "ערוץ ברשימה", it) }
+    }
+
     private fun tiktokInStore(root: AccessibilityNodeInfo, screen: Rect): Match? {
         val top = screen.top + screen.height() * 45 / 100
+        val inTopHalf = texts(root).filter { it.top in screen.top until top }.map { it.text }
+        return if (isTiktokListing(inTopHalf)) Match(Kind.STORE, root.packageName.toString()) else null
+    }
+
+    /**
+     * The visible texts of the window. Walks the tree itself, because the system's search by text
+     * skips screens drawn with Compose or Litho, and YouTube and the Play Store use those.
+     */
+    private fun texts(root: AccessibilityNodeInfo): List<Seen> {
+        val found = ArrayList<Seen>()
+        val stack = ArrayDeque(listOf(root))
         val r = Rect()
-        val texts = root.findAccessibilityNodeInfosByText("TikTok").orEmpty()
-            .filter { it.isVisibleToUser && it.className != "android.widget.EditText" }
-            .filter { it.getBoundsInScreen(r); r.top in screen.top until top }
-            .flatMap { listOfNotNull(it.text?.toString(), it.contentDescription?.toString()) }
-        return if (isTiktokListing(texts)) Match(Kind.STORE, root.packageName.toString()) else null
+        var budget = 1000
+        while (stack.isNotEmpty() && budget-- > 0) {
+            val node = stack.removeLast()
+            if (!node.isVisibleToUser) continue
+            if (!node.isEditable) { // Not what the user is typing in a search box.
+                node.getBoundsInScreen(r)
+                for (t in listOf(node.text, node.contentDescription)) {
+                    if (!t.isNullOrBlank()) found += Seen(t.toString(), r.top, r.bottom)
+                }
+            }
+            for (i in node.childCount - 1 downTo 0) node.getChild(i)?.let { stack += it }
+        }
+        return found
     }
 
     /** The app's name and its developer's name together: an ad or a mention of TikTok is not enough. */

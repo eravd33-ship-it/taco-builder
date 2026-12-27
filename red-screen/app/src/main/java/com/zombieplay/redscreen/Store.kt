@@ -69,6 +69,12 @@ class Store(ctx: Context) {
         remove("freeUntil")
     }
 
+    // --- blocked YouTube channels ---
+
+    var channels: List<String>
+        get() = array("channels") { it.getString("name") }
+        set(v) = edit { putString("channels", JSONArray(v.map { JSONObject().put("name", it) }).toString()) }
+
     // --- tasks ---
 
     var tasks: List<Task>
@@ -89,8 +95,8 @@ class Store(ctx: Context) {
 
     // --- phone checklist ---
 
-    fun checkResult(n: Int): String? = prefs.getString("check$n", null)
-    fun setCheckResult(n: Int, v: String?) = edit { if (v == null) remove("check$n") else putString("check$n", v) }
+    fun checkResult(id: String): String? = prefs.getString("check$id", null)
+    fun setCheckResult(id: String, v: String?) = edit { if (v == null) remove("check$id") else putString("check$id", v) }
 
     /** "crash" or "hang": the next red screen breaks on purpose, once, to prove the phone stays usable. */
     var selfTest: String?

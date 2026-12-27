@@ -71,7 +71,19 @@ class FakeActivity : Activity() {
             "video" -> {
                 // An ordinary video, with the row of Shorts below it.
                 root.addView(big(R.id.watch_player, "VIDEO"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 7f))
+                root.addView(LinearLayout(this).apply {
+                    addView(text("\u202A" + (intent.getStringExtra("channel") ?: "Some Channel") + "\u202C"))
+                    addView(text("1.2M"))
+                    addView(text("Subscribe"))
+                })
+                root.addView(text("Suggested video - 10 minutes - Go to channel - Blocked One - 5M views"))
+                root.addView(text("Blocked One"))
                 root.addView(big(R.id.reel_shelf, "Shorts row"), LinearLayout.LayoutParams(MATCH_PARENT, 0, 3f))
+            }
+            "subscriptions" -> {
+                root.addView(text("Notifications"))
+                root.addView(text("Blocked One"))
+                root.addView(text("Another video - 3 minutes - Go to channel - Blocked One"))
             }
             "store_tiktok" -> {
                 root.addView(text("TikTok - Videos, Shop & LIVE"))

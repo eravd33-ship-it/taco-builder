@@ -103,4 +103,30 @@ class RulesTest {
         assertFalse(Targets.isTiktokListing(listOf("TikTok Pte. Ltd.")))
         assertFalse(Targets.isTiktokListing(emptyList()))
     }
+
+    private fun seen(vararg rows: Pair<String, Int>) = rows.map { (t, y) -> Seen(t, y, y + 60) }
+    private fun blocked(vararg rows: Pair<String, Int>) = Channels.blocked(seen(*rows), listOf("MrBeast", "ערוץ לדוגמה"), 2400)
+
+    @Test fun blockedChannelsVideoOrPage() {
+        assertEquals("MrBeast", blocked("Title" to 900, "\u202AMrBeast\u202C" to 1000, "300M" to 1010, "Subscribe" to 1000))
+        assertEquals("MrBeast", blocked("MRBEAST 300M subscribers" to 1000, "Subscribe" to 1000))
+        assertEquals("MrBeast", blocked("Subscribe to MrBeast." to 1000))
+        assertEquals("MrBeast", blocked("Current setting is to receive all notifications for MrBeast. Tap to change" to 1000))
+        assertEquals("the channel's page", "ערוץ לדוגמה", blocked("ערוץ לדוגמה" to 600, "@example • 5 אלף מנויים" to 700, "הרשמה" to 950))
+        assertEquals("ערוץ לדוגמה", blocked("הרשמה לערוץ לדוגמה" to 1000, "ערוץ לדוגמה" to 1000))
+    }
+
+    @Test fun mentionedChannelIsNotBlocked() {
+        assertNull("another channel's video", blocked("Other" to 1000, "Subscribe" to 1000, "MrBeast" to 1600))
+        assertNull("suggested", blocked("Other" to 1000, "Subscribe to Other." to 1000, "Title - Go to channel - MrBeast - 5M views" to 1100))
+        assertNull("the list of subscriptions", blocked("Notifications" to 100, "MrBeast" to 300))
+        assertNull("another channel", blocked("MrBeast 2" to 1000, "Subscribe to MrBeast 2." to 1000))
+        assertNull("another channel", blocked("MrBeast Gaming" to 1000, "Subscribe" to 1000))
+        assertNull(blocked())
+    }
+
+    @Test fun channelNames() {
+        assertEquals(listOf("MrBeast", "ערוץ לדוגמה"), Channels.parse(" MrBeast \n\n\u200Fערוץ לדוגמה"))
+        assertNull(Channels.blocked(seen("x" to 1, "Subscribe" to 1), emptyList(), 2400))
+    }
 }

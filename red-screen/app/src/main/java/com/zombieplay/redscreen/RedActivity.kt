@@ -38,13 +38,12 @@ class RedActivity : Activity() {
         // First, so that it works even if something below fails.
         findViewById<Button>(R.id.important).setOnClickListener { important() }
         findViewById<Button>(R.id.exit).setOnClickListener { goHome() }
-        findViewById<TextView>(R.id.reason).setText(
-            when (intent.getStringExtra(KIND)) {
-                Targets.Kind.TIKTOK.name -> R.string.red_tiktok
-                Targets.Kind.STORE.name -> R.string.red_store
-                else -> R.string.red_shorts
-            },
-        )
+        findViewById<TextView>(R.id.reason).text = when (intent.getStringExtra(KIND)) {
+            Targets.Kind.TIKTOK.name -> getString(R.string.red_tiktok)
+            Targets.Kind.STORE.name -> getString(R.string.red_store)
+            Targets.Kind.CHANNEL.name -> getString(R.string.red_channel, intent.getStringExtra(CHANNEL).orEmpty())
+            else -> getString(R.string.red_shorts)
+        }
         showTask()
     }
 
@@ -155,6 +154,7 @@ class RedActivity : Activity() {
 
     companion object {
         const val KIND = "kind"
+        const val CHANNEL = "channel"
         private var current = WeakReference<RedActivity>(null)
 
         var isShowing = false
