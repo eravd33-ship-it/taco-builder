@@ -155,12 +155,13 @@ def press(text, tries=8, scroll=True):
     last = None
     for _ in range(tries):
         at, said = find(text)
-        # Only once it stopped moving, and not at the bottom edge, where the tap would hit the Home button.
+        # Only once it stopped moving, and not where the Home button is: below 94% of the screen.
         if at and at == last:
             sh(f"input tap {at[0]} {at[1]}")
+            print(f"      tapped {text!r} at {at}")
             time.sleep(1)
             return True
-        last = at if at and (not scroll or at[1] < height * 0.85) else None
+        last = at if at and (not scroll or at[1] < height * 0.92) else None
         if scroll and not last:
             sh("input swipe 24 1500 24 900 300")  # in the margin, where a slow emulator cannot take it for a tap
         time.sleep(1)
@@ -498,6 +499,17 @@ def trouble():
     shot("checklist")
 
 
+def typing_window(name):
+    """Waits for the window to type in, as a person would. Typing before it is there presses the buttons behind it."""
+    def ready():
+        sh("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
+        nodes = re.findall(r"<node [^>]*>", sh("cat /sdcard/ui.xml"))
+        return any('class="android.widget.EditText"' in n and 'focused="true"' in n for n in nodes)
+    shot(f"{name}-1s")
+    took = wait(ready, 20, 0.3)
+    check(f"the window opens: {name}", took is not None, f"{took}s" if took is not None else top())
+
+
 def editing():
     """the app's own screens, used by hand"""
     main = f"am start -n {APP}/.MainActivity"
@@ -508,11 +520,13 @@ def editing():
     sh("settings delete secure enabled_accessibility_services")
     time.sleep(2)
     press("חסום ערוץ")
+    typing_window("new-channel")
     sh("input text MrBeast")
     shot("add-channel")
     press("שמור", scroll=False)
     check("a blocked channel is added", "channels=[MrBeast]" in (s := cmd("state")), s)
     press("הוסף משימה")
+    typing_window("new-task")
     sh("input text Film")
     sh("input keyevent KEYCODE_ENTER")
     sh("input text Intro")
