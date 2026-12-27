@@ -277,14 +277,14 @@ def important():
     for name, setting in [
         ("normal", "true"),
         ("largest text", "settings put system font_scale 2.0"),
-        ("lying down", "settings put system accelerometer_rotation 0; settings put system user_rotation 1"),
+        ("lying down", "settings put system font_scale 1.0; settings put system accelerometer_rotation 0; settings put system user_rotation 1"),
     ]:
         sh(setting)
-        time.sleep(2.5)
-        if not red():
-            launch(YOUTUBE, "shorts")
-            wait(red, 8)
-            time.sleep(1)
+        time.sleep(1.5)
+        if name == "lying down":  # turned while the red screen is up
+            wait(red, 3)
+        else:  # the size of the text is taken when the screen opens
+            open_red(YOUTUBE, "shorts")
         w, h = size if name != "lying down" else size[::-1]
         at = views(RED).get("important", [(-1, -1)])[0]
         check(f"4 'something important' in view, {name}", 0 < at[0] < w and 0 < at[1] < h, f"{at} in {w}x{h}")

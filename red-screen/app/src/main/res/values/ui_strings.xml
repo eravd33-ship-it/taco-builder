@@ -41,7 +41,7 @@
     <string name="channel_add">חסום ערוץ</string>
     <string name="channel_hint">שם הערוץ, בדיוק כמו שהוא כתוב מתחת לסרטון. אפשר כמה, כל ערוץ בשורה חדשה.</string>
     <string name="tasks_title">המשימות שלי</string>
-    <string name="tasks_hint">המשימה הראשונה ברשימה מופיעה במסך האדום. כשמסיימים אותה, שורטס וטיקטוק פתוחים ל-15 דקות.</string>
+    <string name="tasks_hint">המשימה הראשונה ברשימה מופיעה במסך האדום. כשמסיימים אותה, הכול פתוח ל-15 דקות.</string>
     <string name="checklist_open">בדוק את האפליקציה בטלפון</string>
     <string name="next">המשך</string>
     <string name="save">שמור</string>
