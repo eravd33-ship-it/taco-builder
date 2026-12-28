@@ -583,6 +583,9 @@ sh(f"settings put secure enabled_accessibility_services {SERVICE}; settings put 
 launch(WHATSAPP)
 time.sleep(3)
 state = cmd("reset")
+if "running=true" not in state:  # happened once, on a slow emulator just after it started: say what Android knows about it
+    print("\n".join(l[:300] for l in sh("dumpsys accessibility").splitlines() if re.search(r"ervices|redscreen", l))[:3000])
+    print("\n".join(sh(f"logcat -d | grep -iE 'AccessibilityManager|{APP}'").splitlines()[-40:]))
 check("service is running", "running=true" in state, state)
 zen_before = sh("settings get global zen_mode").strip()
 sound_before = sh("settings get global mode_ringer").strip()
