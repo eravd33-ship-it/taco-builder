@@ -16,7 +16,13 @@ function read() {
 }
 
 const back = () => location.replace(why.url ?? 'https://www.youtube.com/');
-const exit = () => chrome.tabs.update({ url: 'chrome://newtab/' });
+
+/** An ordinary new tab in place of this one. First the new one, so that the window does not close with its last tab. */
+async function exit() {
+  const { id, index } = await chrome.tabs.getCurrent();
+  await chrome.tabs.create({ index });
+  await chrome.tabs.remove(id);
+}
 
 // First, so that they work even if something below fails.
 $('exit').onclick = exit;

@@ -56,7 +56,7 @@ async function browser() {
     context, worker, tab, first, base: `chrome-extension://${id}/`,
     set: (v) => worker.evaluate((v) => chrome.storage.local.set(v), v),
     get: (k) => worker.evaluate(async (k) => (await chrome.storage.local.get(k))[k], k),
-    red: (p = tab) => p.url().startsWith(`chrome-extension://${id}/red.html`),
+    red: (p = b.tab) => p.url().startsWith(`chrome-extension://${id}/red.html`),
     /** Seconds until the red screen, or null. */
     async wait(cond, secs) {
       const start = Date.now();
@@ -66,13 +66,13 @@ async function browser() {
       }
       return null;
     },
-    says: async (text, where, p = tab) => (await b.wait(async () => (await p.textContent(where)) === text, 3)) !== null,
-    turnsRed: (secs = 3, p = tab) => b.wait(() => b.red(p), secs),
-    async opens(url, p = tab) {
+    says: async (text, where, p = b.tab) => (await b.wait(async () => (await p.textContent(where)) === text, 3)) !== null,
+    turnsRed: (secs = 3, p = b.tab) => b.wait(() => b.red(p), secs),
+    async opens(url, p = b.tab) {
       await p.goto(url, { waitUntil: 'commit' }).catch(() => {}); // the red screen may cut it short
       return (await b.turnsRed(2.5, p)) === null;
     },
-    shot: (name, p = tab) => OUT && p.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true }),
+    shot: (name, p = b.tab) => OUT && p.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true }),
     async close() {
       await context.close();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -112,7 +112,7 @@ async function hour() {
   check('the break is six hours', minutes > 359.5 && minutes <= 360, minutes);
   await sleep(300);
   const until = new Date((await b.get('shorts')).breakUntil).toTimeString().slice(0, 5);
-  check('it says until when', (await tab.textContent('#reason')) === `נגמרה השעה של שורטס. הפסקה עד ${until}.`, await tab.textContent('#reason'));
+  check('it says until when', await b.says(`נגמרה השעה של שורטס. הפסקה עד ${until}.`, '#reason'));
   await b.shot('red-break');
   check('Shorts are stopped at once during the break', !(await b.opens(`${YT}/shorts/good1`)));
   check('an ordinary video is open during the break', await b.opens(`${YT}/watch?v=good1`));
@@ -147,7 +147,17 @@ async function hour() {
 
 async function tiktokAndTasks() {
   const b = await browser();
-  const { tab } = b;
+  let { tab } = b;
+  /** The red screen's tab gives way to an empty one. The next checks go on in a tab of their own. */
+  const leaves = async (name, how) => {
+    const tabs = () => b.worker.evaluate(async () => (await chrome.tabs.query({})).map((t) => ({ url: t.pendingUrl || t.url || '', active: t.active })));
+    const before = (await tabs()).length;
+    await how();
+    const gone = await b.wait(() => tab.isClosed(), 3);
+    const after = await tabs();
+    check(name, gone !== null && after.length === before && !after.some((t) => /red\.html|tiktok|youtube/.test(t.url)), JSON.stringify(after));
+    b.tab = tab = await b.context.newPage();
+  };
   await tab.goto(TT, { waitUntil: 'commit' }).catch(() => {});
   const took = await b.turnsRed();
   check('TikTok is stopped at once', took !== null && took < 1.5, took);
@@ -167,9 +177,7 @@ async function tiktokAndTasks() {
   await tab.click('.step input');
   await sleep(300);
   await b.shot('red-task');
-  await tab.click('#exit');
-  await sleep(700);
-  check('leaving opens an empty tab', !b.red() && !tab.url().includes('tiktok'), tab.url());
+  await leaves('leaving opens an empty tab', () => tab.click('#exit'));
   await b.opens(TT);
   check('the task is where it was, with no penalty', (await b.says('ממשיכים מאיפה שעצרת', '#label')) && (await tab.isChecked('.step >> nth=0 >> input')) && !(await tab.isChecked('.step >> nth=1 >> input')));
   await tab.click('#done');
@@ -179,9 +187,7 @@ async function tiktokAndTasks() {
   check('for 15 minutes', !b.red() && free > 14 && free <= 15, free);
   await b.set({ shorts: inBreak(), tasks: [{ id: 5, title: 'x', steps: [], done: false }] });
   check('but not Shorts in a break', !(await b.opens(`${YT}/shorts/good1`)));
-  await tab.click('#done');
-  await sleep(700);
-  check('finishing a task there does not go back to Shorts', !b.red() && !tab.url().includes('youtube'), tab.url());
+  await leaves('finishing a task there does not go back to Shorts', () => tab.click('#done'));
   await b.opens(TT);
   await b.set({ freeUntil: Date.now() + 1000 });
   check('TikTok is stopped again after the 15 minutes', (await b.turnsRed(4)) > 0.3);
@@ -197,7 +203,7 @@ async function channels() {
   const { tab } = b;
   await b.set({ channels: ['Bad One'] });
   check('a blocked channel\'s video', !(await b.opens(`${YT}/watch?v=bad1`)));
-  check('it says which channel', (await tab.textContent('#reason')).includes('Bad One'));
+  check('it says which channel', await b.says('חסמת את הערוץ Bad One. קודם המשימה.', '#reason'));
   check('another channel\'s video that suggests it', await b.opens(`${YT}/watch?v=good1`));
   await tab.evaluate(() => go('/watch?v=bad2'));
   check('a click from there to a blocked video', (await b.turnsRed()) !== null);
@@ -234,17 +240,17 @@ async function settings() {
   await tab.goto(`${b.base}main.html?popup`);
   const other = await b.context.newPage();
   await sleep(300);
-  check('says how much is left', (await tab.textContent('#detail')).includes('נשארו 60 דקות'), await tab.textContent('#detail'));
+  check('says how much is left', await b.says('טיקטוק נעצר מיד.\nשורטס: נשארו 60 דקות, ואז הפסקה של 6 שעות.', '#detail'));
   await b.shot('popup-on');
   await tab.click('#power');
   await sleep(200);
-  check('the off button', (await tab.textContent('#status')) === 'כבוי' && (await b.opens(TT, other)));
+  check('the off button', (await b.says('כבוי', '#status')) && (await b.opens(TT, other)));
   await b.shot('popup-off');
   await tab.click('#power');
   check('and on again, TikTok is stopped at once', (await b.turnsRed(3, other)) !== null);
   await tab.click('#army');
   await sleep(200);
-  check('army mode', (await tab.textContent('#status')) === 'מצב צבא' && (await b.opens(TT, other)));
+  check('army mode', (await b.says('מצב צבא', '#status')) && (await b.opens(TT, other)));
   await tab.click('#army');
   check('army mode off', (await b.turnsRed(3, other)) !== null);
 
@@ -257,7 +263,7 @@ async function settings() {
   await tab.fill('#to', '00:00');
   await tab.click('#hoursForm button >> nth=0');
   await sleep(300);
-  check('regular hours', (await tab.textContent('#status')) === 'כבוי לפי השעות' && (await b.opens(TT, other)));
+  check('regular hours', (await b.says('כבוי לפי השעות', '#status')) && (await b.opens(TT, other)));
   await b.shot('popup-hours');
   await tab.click('#hours button');
   check('regular hours are deleted', (await b.turnsRed(3, other)) !== null);
@@ -278,7 +284,7 @@ async function settings() {
   await b.shot('popup-filled');
   await tab.click('#tasks button >> nth=0');
   await sleep(200);
-  check('a task can be ticked and done again', (await b.get('tasks'))[0].done && (await tab.textContent('#tasks button >> nth=0')) === 'לעשות שוב');
+  check('a task can be ticked and done again', (await b.get('tasks'))[0].done && (await b.says('לעשות שוב', '#tasks button >> nth=0')));
   await tab.click('#tasks button >> nth=1');
   await sleep(200);
   check('a task is deleted', (await b.get('tasks')).length === 0);
@@ -286,7 +292,7 @@ async function settings() {
   await sleep(200);
   await tab.click('#resume');
   await sleep(200);
-  check('"start now" ends the pause', (await tab.textContent('#status')) === 'פועל');
+  check('"start now" ends the pause', (await b.says('פועל', '#status')));
   await tab.setViewportSize({ width: 1100, height: 900 });
   await tab.goto(`${b.base}main.html?new`);
   await sleep(300);
