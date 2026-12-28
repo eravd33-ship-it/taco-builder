@@ -27,32 +27,53 @@ test('what is never stopped', () => {
   }
 });
 
+const HOUR = 60 * r.MINUTE;
+const shorts = (values, more = {}) => state({ limitMin: 60, ...more, shorts: { ...r.DEFAULTS.shorts, ...values } });
+
 test('an hour of Shorts, then six hours of break', () => {
-  let s = r.DEFAULTS.shorts;
-  assert.equal(r.left(s, now), 60 * r.MINUTE);
-  s = r.watched(s, now, 20 * r.MINUTE);
-  assert.equal(r.left(s, now), 40 * r.MINUTE);
-  const later = now + 5 * 60 * r.MINUTE;
-  s = r.watched(s, later, 39 * r.MINUTE);
-  assert.equal(r.left(s, later), r.MINUTE);
-  s = r.watched(s, later, r.MINUTE);
-  assert.ok(r.inBreak(s, later + r.BREAK_MS - 1));
-  assert.equal(r.left(s, later), 0);
-  assert.equal(r.watched(s, later + 1000, 1000), s);
-  assert.ok(!r.inBreak(s, later + r.BREAK_MS));
-  assert.equal(r.left(s, later + r.BREAK_MS), r.LIMIT_MS);
+  let st = shorts();
+  const watch = (at, ms) => { st = { ...st, shorts: r.watched(st, at, ms) }; };
+  assert.equal(r.left(st, now), HOUR);
+  watch(now, 20 * r.MINUTE);
+  assert.equal(r.left(st, now), 40 * r.MINUTE);
+  const later = now + 5 * HOUR;
+  watch(later, 39 * r.MINUTE);
+  assert.equal(r.left(st, later), r.MINUTE);
+  watch(later, r.MINUTE);
+  assert.ok(r.inBreak(st, later + 6 * HOUR - 1));
+  assert.equal(r.left(st, later), 0);
+  assert.equal(r.watched(st, later + 1000, 1000), st.shorts);
+  assert.ok(!r.inBreak(st, later + 6 * HOUR));
+  assert.equal(r.left(st, later + 6 * HOUR), HOUR);
 });
 
-test('six hours without Shorts bring back the hour', () => {
-  const s = r.watched(r.DEFAULTS.shorts, now, 50 * r.MINUTE);
-  assert.equal(r.left(s, now + r.BREAK_MS - 1), 10 * r.MINUTE);
-  assert.equal(r.left(s, now + r.BREAK_MS), r.LIMIT_MS);
+test('six hours without Shorts bring back the time', () => {
+  const st = shorts({ watchedMs: 50 * r.MINUTE, lastSeen: now });
+  assert.equal(r.left(st, now + 6 * HOUR - 1), 10 * r.MINUTE);
+  assert.equal(r.left(st, now + 6 * HOUR), HOUR);
+});
+
+test('another limit and another break', () => {
+  assert.equal(r.left(state(), now), 30 * r.MINUTE, 'half an hour unless chosen otherwise');
+  const seen = { watchedMs: 20 * r.MINUTE, lastSeen: now };
+  assert.equal(r.left(shorts(seen, { limitMin: 30 }), now), 10 * r.MINUTE);
+  assert.equal(r.left(shorts(seen, { limitMin: 10 }), now), 0, 'more than the new limit was watched already');
+  assert.equal(r.watched(shorts(seen, { limitMin: 10, breakHours: 2 }), now, 0).breakUntil, now + 2 * HOUR);
+  assert.equal(r.left(shorts(seen, { breakHours: 1 }), now + HOUR), HOUR, 'an hour without Shorts is a whole break');
+  const long = shorts({ breakUntil: now + 6 * HOUR }, { breakHours: 1, limitMin: 60 });
+  assert.ok(r.inBreak(long, now), 'choosing a shorter break does not end this one');
+  assert.ok(r.LIMITS.includes(r.DEFAULTS.limitMin) && r.BREAKS.includes(r.DEFAULTS.breakHours));
+});
+
+test('texts', () => {
+  assert.deepEqual([1, 2, 3].map(r.hoursText), ['שעה', 'שעתיים', '3 שעות']);
+  assert.deepEqual([30 * r.MINUTE, r.MINUTE + 1, r.MINUTE, 0].map(r.leftText), ['נשארו 30 דקות', 'נשארו 2 דקות', 'נשארה דקה אחרונה', 'נשארה דקה אחרונה']);
 });
 
 test('a clock moved back cannot make the break last for days', () => {
-  const s = { watchedMs: 0, lastSeen: now, breakUntil: now + r.BREAK_MS };
-  assert.ok(r.inBreak(s, now - 5000));
-  assert.ok(!r.inBreak(s, now - 24 * 60 * r.MINUTE));
+  const st = shorts({ lastSeen: now, breakUntil: now + 6 * HOUR });
+  assert.ok(r.inBreak(st, now - 5000));
+  assert.ok(!r.inBreak(st, now - 24 * HOUR));
 });
 
 /** Looks once a second, like content.js. */
@@ -68,10 +89,11 @@ function watch(st, seconds, page = short, from = now) {
 }
 
 test('watching second by second', () => {
-  const half = watch(state(), 1800);
+  const half = watch(shorts(), 1800);
   assert.equal(half.stopped, null);
-  assert.equal(r.left(half.st.shorts, now + 1800_000), 30 * r.MINUTE);
-  const all = watch(state(), 4000);
+  assert.equal(r.left(half.st, now + 1800_000), 30 * r.MINUTE);
+  assert.equal(watch(state(), 4000).seconds, 1800);
+  const all = watch(shorts(), 4000);
   assert.equal(all.stopped, 'shorts');
   assert.equal(all.seconds, 3600);
   assert.equal(stop(all.st, short, now + 3601_000), 'shorts');
@@ -104,7 +126,7 @@ test('TikTok has no hour, and a task opens it for a while', () => {
 
 test('off means off', () => {
   const pages = [{ url: 'https://www.tiktok.com/' }, short, { url: `${YT}/watch?v=a`, names: ['Bad'] }];
-  const busy = { channels: ['Bad'], shorts: { watchedMs: 0, lastSeen: now, breakUntil: now + r.BREAK_MS } };
+  const busy = { channels: ['Bad'], shorts: { watchedMs: 0, lastSeen: now, breakUntil: now + 6 * HOUR } };
   const hours = [{ days: [0], start: 8 * 60, end: 17 * 60 }];
   for (const off of [{ switchedOff: true }, { army: true }, { importantUntil: now + r.IMPORTANT_MS }, { hours }]) {
     for (const page of pages) assert.equal(stop(state({ ...busy, ...off }), page), null, JSON.stringify([off, page]));

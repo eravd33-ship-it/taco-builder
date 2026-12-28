@@ -82,7 +82,7 @@ async function browser() {
 }
 
 const FULL = { watchedMs: 0, lastSeen: 0, breakUntil: 0 };
-const nearly = (secs) => ({ watchedMs: 60 * MINUTE - secs * 1000, lastSeen: Date.now(), breakUntil: 0 });
+const nearly = (secs, limit = 30) => ({ watchedMs: limit * MINUTE - secs * 1000, lastSeen: Date.now(), breakUntil: 0 });
 const inBreak = () => ({ watchedMs: 0, lastSeen: Date.now(), breakUntil: Date.now() + 360 * MINUTE });
 
 async function hour() {
@@ -112,7 +112,7 @@ async function hour() {
   check('the break is six hours', minutes > 359.5 && minutes <= 360, minutes);
   await sleep(300);
   const until = new Date((await b.get('shorts')).breakUntil).toTimeString().slice(0, 5);
-  check('it says until when', await b.says(`נגמרה השעה של שורטס. הפסקה עד ${until}.`, '#reason'));
+  check('it says until when', await b.says(`נגמר הזמן של שורטס. הפסקה עד ${until}.`, '#reason'));
   await b.shot('red-break');
   check('Shorts are stopped at once during the break', !(await b.opens(`${YT}/shorts/good1`)));
   check('an ordinary video is open during the break', await b.opens(`${YT}/watch?v=good1`));
@@ -240,7 +240,23 @@ async function settings() {
   await tab.goto(`${b.base}main.html?popup`);
   const other = await b.context.newPage();
   await sleep(300);
-  check('says how much is left', await b.says('טיקטוק נעצר מיד.\nשורטס: נשארו 60 דקות, ואז הפסקה של 6 שעות.', '#detail'));
+  check('says how much is left', await b.says('טיקטוק נעצר מיד.\nשורטס: נשארו 30 דקות, ואז הפסקה של 6 שעות.', '#detail'));
+  await tab.selectOption('#limitMin', '10');
+  await tab.selectOption('#breakHours', '2');
+  check('another limit and break can be chosen', await b.says('טיקטוק נעצר מיד.\nשורטס: נשארו 10 דקות, ואז הפסקה של שעתיים.', '#detail'));
+  await tab.reload();
+  check('and they are kept', await b.says('טיקטוק נעצר מיד.\nשורטס: נשארו 10 דקות, ואז הפסקה של שעתיים.', '#detail') && (await tab.inputValue('#limitMin')) === '10');
+  await b.set({ shorts: nearly(3, 10) });
+  await b.opens(`${YT}/shorts/good1`, other);
+  const took = await b.turnsRed(8, other);
+  const pause = ((await b.get('shorts')).breakUntil - Date.now()) / MINUTE;
+  check('Shorts stop by the chosen limit, for the chosen break', took !== null && pause > 119 && pause <= 120, `${took} ${pause}`);
+  await b.set({ shorts: { watchedMs: 20 * MINUTE, lastSeen: Date.now(), breakUntil: 0 }, limitMin: 45 });
+  await b.opens(`${YT}/shorts/good1`, other);
+  await tab.selectOption('#limitMin', '15');
+  check('a limit below what was watched stops at once', (await b.turnsRed(3, other)) !== null);
+  await b.set({ shorts: FULL });
+  await tab.selectOption('#limitMin', '30');
   await b.shot('popup-on');
   await tab.click('#power');
   await sleep(200);

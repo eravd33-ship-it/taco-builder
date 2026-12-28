@@ -40,7 +40,7 @@ function reason(st) {
     case 'tiktok': return 'לפני טיקטוק, קודם המשימה.';
     case 'store': return 'עמדת להוריד את טיקטוק. קודם המשימה.';
     case 'channel': return `חסמת את הערוץ ${why.channel}. קודם המשימה.`;
-    default: return `נגמרה השעה של שורטס. הפסקה עד ${clock(st.shorts.breakUntil)}.`;
+    default: return `נגמר הזמן של שורטס. הפסקה עד ${clock(st.shorts.breakUntil)}.`;
   }
 }
 
@@ -49,7 +49,7 @@ function isOver(st) {
   const now = Date.now();
   const shorts = why.stop === 'shorts' || !why.stop;
   if (offReason(st, now, shorts) !== null) return true;
-  return shorts ? !inBreak(st.shorts, now) : why.stop === 'channel' && !st.channels.includes(why.channel);
+  return shorts ? !inBreak(st, now) : why.stop === 'channel' && !st.channels.includes(why.channel);
 }
 
 async function render() {

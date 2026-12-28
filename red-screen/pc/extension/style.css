@@ -3,7 +3,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--dark); color: var(--text); font: 16px/1.45 "Segoe UI", Rubik, Arial, sans-serif; }
 h1, h2, h3, p { margin: 0; }
-button, textarea, input { font: inherit; color: inherit; }
+button, textarea, input, select { font: inherit; color: inherit; }
 button { display: block; width: 100%; min-height: 46px; padding: 8px 14px; background: var(--button); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
 button:hover { filter: brightness(1.2); }
 :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
@@ -35,6 +35,8 @@ input[type="checkbox"] { width: 20px; height: 20px; margin: 0; accent-color: var
 .days { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .days label { display: flex; gap: 6px; align-items: center; }
 form .row { margin-top: 10px; }
+.choices { margin-bottom: 12px; font-size: 14px; color: var(--dim); }
+select { display: block; width: 100%; min-height: 42px; margin-top: 4px; padding: 6px 10px; background: var(--button); color: var(--text); border: 1px solid var(--line); border-radius: 10px; font-size: 16px; cursor: pointer; }
 input[type="time"] { width: 100%; padding: 8px 10px; background: #0006; border: 1px solid #fff5; border-radius: 10px; }
 
 .red { min-height: 100vh; background: linear-gradient(#b3121d, #6e0a12) fixed; display: grid; place-items: center; }

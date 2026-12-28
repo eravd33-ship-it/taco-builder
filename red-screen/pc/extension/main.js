@@ -1,4 +1,4 @@
-import { MINUTE, addChannels, clock, finish, inBreak, left, minutes, offReason, parseTask, reopen } from './rules.js';
+import { BREAKS, LIMITS, addChannels, clock, finish, hoursText, inBreak, left, leftText, minutes, offReason, parseTask, reopen } from './rules.js';
 import { load, save } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,6 +22,14 @@ $('army').onclick = async () => {
   if (!on) await resume(); // Coming back from the army means "on", not "still paused from before".
 };
 $('resume').onclick = resume;
+
+/** A list to choose a number from. */
+function choice(key, numbers, text) {
+  $(key).append(...numbers.map((n) => new Option(text(n), n)));
+  $(key).onchange = () => save({ [key]: Number($(key).value) });
+}
+choice('limitMin', LIMITS, (n) => `${n} דקות`);
+choice('breakHours', BREAKS, hoursText);
 
 $('days').append(...DAYS.map((name, day) => {
   const label = document.createElement('label');
@@ -84,9 +92,9 @@ function item(title, detail, buttons, done = false) {
 
 function status(st, now) {
   const stops = st.channels.length ? 'טיקטוק והערוצים שחסמת נעצרים מיד.' : 'טיקטוק נעצר מיד.';
-  const shorts = inBreak(st.shorts, now)
+  const shorts = inBreak(st, now)
     ? `שורטס בהפסקה עד ${clock(st.shorts.breakUntil)}.`
-    : `שורטס: נשארו ${Math.ceil(left(st.shorts, now) / MINUTE)} דקות, ואז הפסקה של 6 שעות.`;
+    : `שורטס: ${leftText(left(st, now))}, ואז הפסקה של ${hoursText(st.breakHours)}.`;
   switch (offReason(st, now)) {
     case 'SWITCHED_OFF': return ['כבוי', 'התוסף לא יעשה כלום עד שתדליק אותו.', true];
     case 'ARMY': return ['מצב צבא', 'התוסף כבוי עד שתדליק אותו.', true];
@@ -109,6 +117,7 @@ function renderStatus(st) {
 function render(st) {
   renderStatus(st);
   $('power').textContent = st.switchedOff ? 'הדלק את מסך אדום' : 'כבה את מסך אדום';
+  for (const key of ['limitMin', 'breakHours']) $(key).value = st[key];
   $('army').textContent = st.army ? 'כבה מצב צבא' : 'הפעל מצב צבא';
   $('army').className = st.army ? 'on' : '';
   $('armyHint').textContent = st.army ? 'התוסף כבוי. לחץ כדי להדליק אותו.' : 'מכבה את התוסף לגמרי, עד שתדליק אותו בעצמך.';

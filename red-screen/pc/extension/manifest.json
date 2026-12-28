@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "מסך אדום",
-  "version": "1.0",
-  "description": "עוצר טיקטוק מיד, ושורטס אחרי שעה של צפייה.",
+  "version": "1.1",
+  "description": "עוצר טיקטוק מיד, ושורטס אחרי הזמן שבחרת.",
   "minimum_chrome_version": "111",
   "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
   "action": { "default_title": "מסך אדום", "default_popup": "main.html?popup" },

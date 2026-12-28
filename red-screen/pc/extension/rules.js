@@ -6,12 +6,13 @@ export const MINUTE = 60_000;
 /** "Something important": everything is off for an hour. */
 export const IMPORTANT_MS = 60 * MINUTE;
 
-/** After finishing a task TikTok and the blocked channels are open for a while. Shorts have their own hour. */
+/** After finishing a task TikTok and the blocked channels are open for a while. Shorts have their own time. */
 export const FREE_MS = 15 * MINUTE;
 
-/** Shorts are open for an hour of watching, and then closed for six. */
-export const LIMIT_MS = 60 * MINUTE;
-export const BREAK_MS = 6 * 60 * MINUTE;
+/** Shorts are open for some minutes of watching, and then closed for some hours. What can be chosen for each. */
+export const LIMITS = [5, 10, 15, 20, 30, 45, 60];
+export const BREAKS = [1, 2, 3, 4, 6];
+const LONGEST_BREAK_MS = Math.max(...BREAKS) * 60 * MINUTE;
 
 /** Two looks at Shorts further apart than this are not one stretch of watching: the computer slept, for example. */
 const GAP_MS = 2500;
@@ -24,6 +25,8 @@ export const DEFAULTS = {
   freeUntil: 0,
   tasks: [], // {id, title, steps: [{text, done}], done}
   channels: [],
+  limitMin: 30,
+  breakHours: 6,
   shorts: { watchedMs: 0, lastSeen: 0, breakUntil: 0 },
 };
 
@@ -52,23 +55,24 @@ export function offReason(st, now, shorts = false) {
   return null;
 }
 
-// --- the hour of Shorts ---
+// --- the time for Shorts ---
 
-export const inBreak = (s, now) => running(s.breakUntil, now, BREAK_MS);
+export const inBreak = ({ shorts }, now) => running(shorts.breakUntil, now, LONGEST_BREAK_MS);
 
-/** What is left of the hour. Six hours without Shorts, by choice or in a break, bring back a full one. */
-export function left(s, now) {
-  if (inBreak(s, now)) return 0;
-  if (s.breakUntil !== 0 || now - s.lastSeen >= BREAK_MS) return LIMIT_MS;
-  return LIMIT_MS - s.watchedMs;
-}
+const breakMs = (st) => st.breakHours * 60 * MINUTE;
 
-export function watched(s, now, ms) {
-  if (inBreak(s, now)) return s;
-  const rest = left(s, now) - ms;
-  return rest <= 0
-    ? { watchedMs: 0, lastSeen: now, breakUntil: now + BREAK_MS }
-    : { watchedMs: LIMIT_MS - rest, lastSeen: now, breakUntil: 0 };
+/** What was watched since the last break. As long without Shorts as a break, by choice or in one, starts it again. */
+const used = (st, now) => (st.shorts.breakUntil !== 0 || now - st.shorts.lastSeen >= breakMs(st) ? 0 : st.shorts.watchedMs);
+
+export const left = (st, now) => (inBreak(st, now) ? 0 : Math.max(0, st.limitMin * MINUTE - used(st, now)));
+
+/** The new value of "shorts" after watching for [ms]. */
+export function watched(st, now, ms) {
+  if (inBreak(st, now)) return st.shorts;
+  const watchedMs = used(st, now) + ms;
+  return watchedMs >= st.limitMin * MINUTE
+    ? { watchedMs: 0, lastSeen: now, breakUntil: now + breakMs(st) }
+    : { watchedMs, lastSeen: now, breakUntil: 0 };
 }
 
 // --- what is on the screen ---
@@ -138,7 +142,7 @@ export function addChannels(channels, text) {
 /**
  * One look at a page that is on the screen now.
  * [page] is {url, names, playing}. Returns {stop, channel, shorts, again}: why to stop ('shorts', 'tiktok', 'store',
- * 'channel') or null, the new count of the hour if it changed, and whether this page needs another look.
+ * 'channel') or null, the new count of the time if it changed, and whether this page needs another look.
  */
 export function look(st, now, page) {
   const kind = kindOf(page.url);
@@ -146,14 +150,14 @@ export function look(st, now, page) {
   const again = kind !== null || channel !== null;
   const nothing = { stop: null, channel, again };
   if (offReason(st, now, true)) return nothing;
-  const free = offReason(st, now) !== null; // After a task. The hour of Shorts and the break go on as usual.
-  if (kind === 'shorts' && inBreak(st.shorts, now)) return { ...nothing, stop: 'shorts' };
-  if (channel !== null && !free) return { ...nothing, stop: 'channel' }; // A blocked channel has no hour.
+  const free = offReason(st, now) !== null; // After a task. The time for Shorts and the break go on as usual.
+  if (kind === 'shorts' && inBreak(st, now)) return { ...nothing, stop: 'shorts' };
+  if (channel !== null && !free) return { ...nothing, stop: 'channel' }; // A blocked channel has no time at all.
   if (kind === 'shorts') {
     if (!page.playing) return nothing;
     const gap = now - st.shorts.lastSeen;
-    const shorts = watched(st.shorts, now, gap > 0 && gap <= GAP_MS ? gap : 0);
-    return { ...nothing, shorts, stop: inBreak(shorts, now) ? 'shorts' : null };
+    const shorts = watched(st, now, gap > 0 && gap <= GAP_MS ? gap : 0);
+    return { ...nothing, shorts, stop: inBreak({ shorts }, now) ? 'shorts' : null };
   }
   return kind !== null && !free ? { ...nothing, stop: kind } : nothing;
 }
@@ -178,4 +182,6 @@ export function parseTask(id, text) {
 
 /** A time to show, such as 05:12. */
 export const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
+export const hoursText = (n) => (n === 1 ? 'שעה' : n === 2 ? 'שעתיים' : `${n} שעות`);
+export const leftText = (ms) => (ms <= MINUTE ? 'נשארה דקה אחרונה' : `נשארו ${Math.ceil(ms / MINUTE)} דקות`);
 export const minutes = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
