@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>מסך אדום</title>
+  <link rel="icon" href="icon32.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="main">
+    <h1>מסך אדום</h1>
+    <section class="card" id="welcome" hidden>
+      <strong>התוסף מותקן ופועל.</strong>
+      <p class="hint">אם יוטיוב או טיקטוק כבר פתוחים, רענן אותם פעם אחת (F5).
+כדי לחזור לכאן: לחץ על סמל הפאזל ליד שורת הכתובת, ובחר "מסך אדום".</p>
+    </section>
+    <section class="card">
+      <p id="status"></p>
+      <p id="detail"></p>
+      <button id="resume" hidden>הפעל עכשיו</button>
+      <button id="power"></button>
+    </section>
+
+    <h2>צבא</h2>
+    <p class="hint" id="armyHint"></p>
+    <button id="army"></button>
+    <h3>שעות קבועות שבהן הוא כבוי</h3>
+    <div class="list" id="hours"></div>
+    <button data-opens="hoursForm">הוסף שעות</button>
+    <form class="card" id="hoursForm" hidden>
+      <p>באילו ימים?</p>
+      <div class="days" id="days"></div>
+      <div class="row">
+        <label>כבוי משעה <input type="time" id="from" value="08:00" required></label>
+        <label>עד שעה <input type="time" id="to" value="17:00" required></label>
+      </div>
+      <div class="row"><button>שמור</button><button type="reset">ביטול</button></div>
+    </form>
+
+    <h2>ערוצי יוטיוב שחסמתי</h2>
+    <p class="hint">המסך האדום יופיע בסרטונים, בשורטס ובדף של הערוצים האלה. ערוצים אחרים נשארים פתוחים.</p>
+    <div class="list" id="channels"></div>
+    <button data-opens="channelForm">חסום ערוץ</button>
+    <form class="card" id="channelForm" hidden>
+      <textarea id="channelText" dir="auto" placeholder="שם הערוץ, או קישור לדף שלו. אפשר כמה, כל ערוץ בשורה חדשה."></textarea>
+      <div class="row"><button>שמור</button><button type="reset">ביטול</button></div>
+    </form>
+
+    <h2>המשימות שלי</h2>
+    <p class="hint">המשימה הראשונה ברשימה מופיעה במסך האדום. כשמסיימים אותה, טיקטוק והערוצים שחסמת פתוחים ל-15 דקות. הפסקה משורטס נמשכת עד הסוף.</p>
+    <div class="list" id="tasks"></div>
+    <button data-opens="taskForm">הוסף משימה</button>
+    <form class="card" id="taskForm" hidden>
+      <textarea id="taskText" dir="auto" placeholder="בשורה הראשונה המשימה. אפשר להוסיף שלבים, כל שלב בשורה חדשה."></textarea>
+      <div class="row"><button>שמור</button><button type="reset">ביטול</button></div>
+    </form>
+  </main>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

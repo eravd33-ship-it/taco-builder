@@ -9,10 +9,12 @@ on:
   push:
     paths:
       - "red-screen/**"
+      - "!red-screen/pc/**"
       - ".github/workflows/build-red-screen.yml"
   pull_request:
     paths:
       - "red-screen/**"
+      - "!red-screen/pc/**"
       - ".github/workflows/build-red-screen.yml"
 
 permissions:

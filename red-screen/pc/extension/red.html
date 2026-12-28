@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>מסך אדום</title>
+  <link rel="icon" href="icon32.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="red">
+  <main>
+    <h1 id="heading">רגע, עצור</h1>
+    <p id="reason"></p>
+    <div id="stopped">
+      <section class="card">
+        <p id="label"></p>
+        <p id="title" dir="auto"></p>
+        <div id="steps"></div>
+        <textarea id="newTask" dir="auto" hidden placeholder="בשורה הראשונה המשימה. אפשר להוסיף שלבים, כל שלב בשורה חדשה."></textarea>
+      </section>
+      <button id="done"></button>
+      <button id="important">משהו חשוב</button>
+      <p id="importantHint">סוגר עכשיו ומשהה הכול לשעה</p>
+    </div>
+    <button id="back" hidden>חזרה לדף</button>
+    <button id="exit">יציאה, המשימה נשמרת</button>
+  </main>
+  <script type="module" src="red.js"></script>
+</body>
+</html>

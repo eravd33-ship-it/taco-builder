@@ -1,0 +1,44 @@
+name: Test Red Screen (browser extension)
+
+# The computer version of "מסך אדום", in the browsers it is for, on Windows. It publishes nothing.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "red-screen/pc/**"
+      - ".github/workflows/test-red-screen-pc.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: red-screen-pc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, msedge]
+    defaults:
+      run:
+        working-directory: red-screen/pc
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The rules
+        run: node --test test/rules.test.mjs
+      - name: Get the browser
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          if [ "${{ matrix.browser }}" = chromium ]; then npx playwright install chromium --no-shell; fi
+      - name: The extension in the browser
+        env:
+          RED_BROWSER: ${{ matrix.browser }}
+        run: node test/e2e.cjs
